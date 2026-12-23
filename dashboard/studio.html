@@ -497,6 +497,62 @@
     .pill { white-space: nowrap; }
     .tab-panel > .card + .card { margin-top: 16px; }
     .grid-2 + .card, .grid-3-asym + .card, .grid-4 + .card, .grid-4 + .grid-3-asym { margin-top: 16px; }
+    /* Auth0 SSO gate */
+    .login-gate {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: radial-gradient(1200px 600px at 20% 0%, rgba(34, 211, 238, .12), transparent 60%), var(--bg-app);
+    }
+    .login-gate.hidden { display: none; }
+    .login-card {
+      width: 100%;
+      max-width: 420px;
+      padding: 32px;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--bg-panel);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+    }
+    .login-card h1 { font-size: 22px; margin: 14px 0 10px; }
+    .login-card #login-intro { margin: 0 0 18px; line-height: 1.55; }
+    .login-card .btn + .btn { margin-top: 10px; }
+    .login-error {
+      margin: 4px 0 14px;
+      padding: 10px 12px;
+      border: 1px solid rgba(248, 113, 113, .45);
+      border-radius: 10px;
+      background: rgba(248, 113, 113, .12);
+      color: #fca5a5;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .login-error.hidden { display: none; }
+    .session-chip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: rgba(148, 163, 184, .07);
+      font-size: 12px;
+    }
+    .session-chip.hidden { display: none; }
+    .session-chip button {
+      border: 0;
+      background: transparent;
+      color: #38bdf8;
+      cursor: pointer;
+      font-size: 12px;
+      padding: 2px 4px;
+    }
+    .session-chip button:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
@@ -524,6 +580,7 @@
       <div class="status-row"><span class="text-muted">Readiness</span><span class="pill pill-neutral" id="status-readiness">memuat</span></div>
       <div class="progress-track" style="margin:12px 0 6px;"><div class="progress-fill" id="status-progress" style="width:0%"></div></div>
       <div class="small text-muted" id="status-progress-label">Tidak ada job berjalan</div>
+      <div class="session-chip hidden" id="session-chip"></div>
     </div>
   </aside>
 
@@ -843,6 +900,17 @@
 
   <div id="toast-container" class="toast-container"></div>
 
+  <div id="login-gate" class="login-gate hidden">
+    <div class="login-card">
+      <div class="brand-icon">&#9654;</div>
+      <h1>Masuk ke YTAgent Studio</h1>
+      <p class="small text-muted" id="login-intro">Dashboard ini dilindungi Auth0. Gunakan akun yang sudah diizinkan admin.</p>
+      <div id="login-error" class="login-error hidden"></div>
+      <button type="button" class="btn btn-primary btn-full" id="btn-login">Masuk dengan Auth0</button>
+      <button type="button" class="btn btn-secondary btn-full" id="btn-login-key">Pakai kunci API lokal</button>
+      <p class="small text-muted" style="margin-top:14px;">Sesi berakhir otomatis mengikuti masa berlaku token Auth0.</p>
+    </div>
+  </div>
   <script>
   (function () {
     'use strict';
@@ -875,6 +943,10 @@
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    var AUTH = { config: { enabled: false }, session: null };
+    var SSO_SESSION_KEY = 'yaa_sso_session';
+    var SSO_PKCE_KEY = 'yaa_sso_pkce';
+
     function apiKey() { return localStorage.getItem('yaa_api_key') || ''; }
 
     function requestApiKey() {
@@ -883,16 +955,149 @@
       return key;
     }
 
+    function ssoSession() {
+      try {
+        var stored = JSON.parse(sessionStorage.getItem(SSO_SESSION_KEY) || 'null');
+        if (!stored || !stored.idToken) return null;
+        if (stored.expiresAt && stored.expiresAt < Date.now() + 30000) return null;
+        return stored;
+      } catch (error) { return null; }
+    }
+
+    function saveSsoSession(session) {
+      sessionStorage.setItem(SSO_SESSION_KEY, JSON.stringify(session));
+      AUTH.session = session;
+    }
+
+    function clearSsoSession() {
+      sessionStorage.removeItem(SSO_SESSION_KEY);
+      AUTH.session = null;
+      var chip = $('#session-chip');
+      if (chip) { chip.classList.add('hidden'); chip.innerHTML = ''; }
+    }
+
+    function base64url(bytes) {
+      var binary = '';
+      bytes = new Uint8Array(bytes);
+      for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function randomToken(size) {
+      return base64url(crypto.getRandomValues(new Uint8Array(size)));
+    }
+
+    async function pkceChallenge(verifier) {
+      var digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+      return base64url(digest);
+    }
+
+    function redirectTarget() {
+      return location.origin + location.pathname.replace(/index\.html$/, '');
+    }
+
+    function showLoginGate(message) {
+      var gate = $('#login-gate');
+      var error = $('#login-error');
+      if (!gate) return;
+      gate.classList.remove('hidden');
+      if (error) {
+        error.textContent = message || '';
+        error.classList.toggle('hidden', !message);
+      }
+      var intro = $('#login-intro');
+      if (intro && AUTH.config && AUTH.config.allowlistConfigured === false) {
+        intro.textContent = 'SSO aktif tetapi admin belum mengisi AUTH0_ALLOWED_EMAILS atau AUTH0_ALLOWED_DOMAINS, jadi belum ada akun yang bisa masuk.';
+      }
+      var button = $('#btn-login');
+      if (button) button.disabled = !(AUTH.config && AUTH.config.enabled);
+    }
+
+    function hideLoginGate() {
+      var gate = $('#login-gate');
+      if (gate) gate.classList.add('hidden');
+    }
+
+    function showSessionChip() {
+      var chip = $('#session-chip');
+      if (!chip || !AUTH.session) return;
+      chip.classList.remove('hidden');
+      chip.innerHTML = '<span title="' + escapeHTML(AUTH.session.email || '') + '">&#128100; ' +
+        escapeHTML(AUTH.session.email || 'Sesi Auth0') + '</span>' +
+        '<button type="button" id="btn-logout">Keluar</button>';
+    }
+
+    async function beginLogin() {
+      if (!AUTH.config || !AUTH.config.enabled) return;
+      var verifier = randomToken(48);
+      var state = randomToken(16);
+      sessionStorage.setItem(SSO_PKCE_KEY, JSON.stringify({ verifier: verifier, state: state }));
+      var challenge = await pkceChallenge(verifier);
+      var params = new URLSearchParams({
+        response_type: 'code',
+        client_id: AUTH.config.clientId,
+        redirect_uri: AUTH.config.redirectUri || redirectTarget(),
+        scope: AUTH.config.scope || 'openid profile email',
+        state: state,
+        code_challenge: challenge,
+        code_challenge_method: 'S256'
+      });
+      if (AUTH.config.audience) params.set('audience', AUTH.config.audience);
+      location.assign('https://' + AUTH.config.domain + '/authorize?' + params.toString());
+    }
+
+    async function completeLogin() {
+      var query = new URLSearchParams(location.search);
+      if (query.get('error')) {
+        throw new Error(query.get('error_description') || query.get('error'));
+      }
+      var code = query.get('code');
+      if (!code) return false;
+      var pending = null;
+      try { pending = JSON.parse(sessionStorage.getItem(SSO_PKCE_KEY) || 'null'); } catch (error) { pending = null; }
+      sessionStorage.removeItem(SSO_PKCE_KEY);
+      if (!pending) throw new Error('Sesi login tidak ditemukan. Ulangi proses masuk.');
+      if (query.get('state') !== pending.state) throw new Error('State OAuth tidak cocok. Ulangi proses masuk.');
+
+      var response = await fetch('/api/auth/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: code,
+          codeVerifier: pending.verifier,
+          redirectUri: AUTH.config.redirectUri || redirectTarget()
+        })
+      });
+      var data = await response.json().catch(function () { return {}; });
+      if (!response.ok || !data.result) throw new Error(data.error || 'Pertukaran kode Auth0 gagal');
+      history.replaceState({}, '', location.pathname + location.hash);
+      return data.result;
+    }
+
+    function authHeaders() {
+      if (AUTH.session && AUTH.session.idToken) return { Authorization: 'Bearer ' + AUTH.session.idToken };
+      return apiKey() ? { 'x-api-key': apiKey() } : {};
+    }
+
     async function api(path, options, retry) {
       options = options || {};
       if (retry === undefined) retry = true;
       var headers = Object.assign(
         options.body ? { 'Content-Type': 'application/json' } : {},
-        apiKey() ? { 'x-api-key': apiKey() } : {},
+        authHeaders(),
         options.headers || {}
       );
       var response = await fetch(path, Object.assign({}, options, { headers: headers }));
-      if (response.status === 401 && retry && requestApiKey() !== null) return api(path, options, false);
+      if (response.status === 401 && retry) {
+        if (AUTH.config && AUTH.config.enabled) {
+          clearSsoSession();
+          showLoginGate('Sesi Auth0 berakhir. Silakan masuk lagi.');
+          var authError = new Error('Sesi Auth0 berakhir. Silakan masuk lagi.');
+          authError.code = 'session_expired';
+          throw authError;
+        }
+        if (requestApiKey() !== null) return api(path, options, false);
+      }
       var data = await response.json().catch(function () { return {}; });
       if (!response.ok) {
         var error = new Error(data.error || response.statusText || 'Permintaan gagal');
@@ -1496,6 +1701,25 @@
       $$('[data-goto]').forEach(function (button) {
         button.addEventListener('click', function () { switchTab(button.getAttribute('data-goto')); });
       });
+      var loginButton = $('#btn-login');
+      if (loginButton) {
+        loginButton.addEventListener('click', function () {
+          beginLogin().catch(function (error) { showLoginGate(error.message); });
+        });
+      }
+      var keyLoginButton = $('#btn-login-key');
+      if (keyLoginButton) {
+        keyLoginButton.addEventListener('click', function () {
+          requestApiKey();
+          hideLoginGate();
+          startStudio();
+        });
+      }
+      document.addEventListener('click', function (event) {
+        if (!event.target.closest('#btn-logout')) return;
+        clearSsoSession();
+        showLoginGate('Anda sudah keluar.');
+      });
       $('#btn-api-key').addEventListener('click', function () {
         requestApiKey();
         loadDashboard().catch(function (error) { showToast(error.message, 'error'); });
@@ -1619,15 +1843,46 @@
 
     async function boot() {
       wireEvents();
+      try {
+        var configResponse = await fetch('/api/auth/config').then(function (response) { return response.json(); });
+        AUTH.config = (configResponse && configResponse.result) || { enabled: false };
+      } catch (error) {
+        AUTH.config = { enabled: false };
+      }
+
+      if (AUTH.config.enabled) {
+        if (location.search.indexOf('code=') > -1 || location.search.indexOf('error=') > -1) {
+          try {
+            var result = await completeLogin();
+            if (result) saveSsoSession(result);
+          } catch (error) {
+            showLoginGate(error.message);
+            return;
+          }
+        }
+        AUTH.session = ssoSession();
+        if (!AUTH.session) {
+          showLoginGate();
+          return;
+        }
+        hideLoginGate();
+        showSessionChip();
+      }
+
+      await startStudio();
+    }
+
+    async function startStudio() {
       switchTab(location.hash ? location.hash.replace('#', '') : 'dashboard');
       try {
         await loadDashboard();
       } catch (error) {
-        showToast(error.message, 'error');
+        if (error.code !== 'session_expired') showToast(error.message, 'error');
       }
       loadYouTubeStatus().catch(function () {});
       setInterval(function () {
         if (document.hidden) return;
+        if (AUTH.config.enabled && !AUTH.session) return;
         loadDashboard().catch(function () {});
       }, 20000);
     }

@@ -8,11 +8,12 @@ const { chromium } = require('playwright');
 const { YouTubeAutomationAgent } = require('../index');
 
 // Both the browser tests and the README use the actual dashboard and sandbox seed.
-async function withDashboard(run, { live = false, channel, path: pagePath = '/classic', readySelector = '#stat-review' } = {}) {
+async function withDashboard(run, { live = false, channel, path: pagePath = '/classic', readySelector = '#stat-review', prepare } = {}) {
   const agent = new YouTubeAutomationAgent({ demoMode: !live });
   let browser, server;
   try {
     if (!await agent.initialize()) throw new Error('Dashboard initialization failed');
+    if (prepare) await prepare(agent);
     server = agent.app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     browser = await chromium.launch({ channel });

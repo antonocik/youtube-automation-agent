@@ -100,6 +100,42 @@ Studio-only endpoints:
 The chat never invents outcomes: every reply is built from the rows the action actually changed
 or read, and the studio's terminal streams real job stage/progress from `GET /api/jobs/:id`.
 
+## Auth0 SSO for the studio
+
+SSO is optional and off unless `AUTH0_DOMAIN` and `AUTH0_CLIENT_ID` are set. When it is on, `/`
+shows a login gate and no dashboard data loads until the browser holds a verified Auth0 session.
+
+Setup, in the Auth0 dashboard:
+
+1. Applications → Create Application → **Single Page Application** (no client secret needed).
+2. Allowed Callback URLs and Allowed Logout URLs: `<dashboard origin>/` — must match
+   `AUTH0_REDIRECT_URI` exactly, including the trailing slash.
+3. Copy the domain and client ID into `.env` and add at least one allowlist entry:
+
+```bash
+AUTH0_DOMAIN=your-tenant.eu.auth0.com
+AUTH0_CLIENT_ID=your-spa-client-id
+AUTH0_REDIRECT_URI=https://your-dashboard-host/
+AUTH0_ALLOWED_EMAILS=you@example.com
+# or AUTH0_ALLOWED_DOMAINS=example.com
+```
+
+How it works: the page redirects to Auth0 with PKCE (`code_challenge_method=S256`), the server
+exchanges the code at `POST /api/auth/token` and validates the returned `id_token` against the
+tenant JWKS (RS256, `iss`, `aud`, `exp`), then the browser sends that token as
+`Authorization: Bearer` on every API call. `x-api-key` keeps working, so local access and CI do
+not depend on Auth0.
+
+| Route | Purpose |
+|---|---|
+| `GET /api/auth/config` | Public: `enabled`, `domain`, `clientId`, `scope`, `redirectUri`, `allowlistConfigured` |
+| `POST /api/auth/token` | Exchanges an Auth0 PKCE code, validates the id_token, returns it plus the principal (10 attempts/min per client) |
+| `GET /api/auth/me` | Protected: who the current credential belongs to (`via: api-key` or `auth0`) |
+
+Guardrails worth remembering: an empty allowlist refuses every login (the gate says so), the
+allowlist contents never leave the server, `redirect_uri` must equal the configured value, and
+the HTML shell itself is public while every mutating/authenticated route is not.
+
 ## Tests
 
 `npm test` (core + creator + OAuth + agent command), `npm run test:dashboard` (classic + studio UI),

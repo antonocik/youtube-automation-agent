@@ -20,6 +20,7 @@ const { ActivationMetrics } = require('./utils/activation-metrics');
 const { AnonymousTelemetry } = require('./utils/anonymous-telemetry');
 const { ProductionReadinessService } = require('./utils/production-readiness-service');
 const { YouTubeOAuthService } = require('./utils/youtube-oauth-service');
+const { Auth0Sso } = require('./utils/auth0-sso');
 const { validateYouTubeMetadata } = require('./utils/youtube-metadata-validator');
 const { GenerationRecoveryService, GENERATION_STAGES } = require('./utils/generation-recovery-service');
 const { ProvenanceService } = require('./utils/provenance-service');
@@ -470,13 +471,23 @@ class YouTubeAutomationAgent {
   }
 
   requireAPIKey() {
-    return (req, res, next) => {
+    return async (req, res, next) => {
       const configuredKey = process.env.API_KEY;
       if (configuredKey) {
-        if (!safeEqualSecret(req.get('x-api-key'), configuredKey)) {
-          return res.status(401).json({ success: false, error: 'Unauthorized' });
+        if (safeEqualSecret(req.get('x-api-key'), configuredKey)) {
+          req.principal = { via: 'api-key' };
+          return next();
         }
-        return next();
+        const bearer = this.bearerToken(req);
+        if (bearer && this.sso?.enabled) {
+          try {
+            req.principal = await this.sso.authenticate(bearer);
+            return next();
+          } catch (error) {
+            return res.status(401).json({ success: false, error: error.message, code: error.code || 'AUTH0_INVALID' });
+          }
+        }
+        return res.status(401).json({ success: false, error: 'Unauthorized' });
       }
 
       const listenHost = this.listenHost || process.env.HOST || '127.0.0.1';
@@ -488,8 +499,38 @@ class YouTubeAutomationAgent {
         });
       }
 
+      const bearer = this.bearerToken(req);
+      if (bearer && this.sso?.enabled) {
+        try {
+          req.principal = await this.sso.authenticate(bearer);
+          return next();
+        } catch (error) {
+          return res.status(401).json({ success: false, error: error.message, code: error.code || 'AUTH0_INVALID' });
+        }
+      }
       return next();
     };
+  }
+
+  requestOrigin(req) {
+    const proto = String(req.get('x-forwarded-proto') || req.protocol || 'http').split(',')[0].trim();
+    const host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+    return host ? `${proto}://${host}` : '';
+  }
+
+  allowAuthAttempt(ip) {
+    const now = Date.now();
+    this.authAttempts = this.authAttempts || new Map();
+    const recent = (this.authAttempts.get(ip) || []).filter(at => now - at < 60000);
+    recent.push(now);
+    this.authAttempts.set(ip, recent);
+    return recent.length <= 10;
+  }
+
+  bearerToken(req) {
+    const header = String(req.get('authorization') || '');
+    if (!/^bearer\s+/i.test(header)) return '';
+    return header.replace(/^bearer\s+/i, '').trim();
   }
 
   validateGenerateRequestBody(body = {}) {
@@ -859,6 +900,10 @@ class YouTubeAutomationAgent {
 
   setupAPI() {
     this.youtubeOAuth = this.youtubeOAuth || new YouTubeOAuthService({ logger: this.logger });
+    this.sso = this.sso || new Auth0Sso();
+    if (this.sso.enabled && !this.sso.allowlistConfigured) {
+      this.logger.warn('AUTH0 is configured without AUTH0_ALLOWED_EMAILS/AUTH0_ALLOWED_DOMAINS; every SSO login will be refused');
+    }
     this.app.use(express.json({ limit: '1mb' }));
     this.app.use(express.static(path.join(__dirname, 'dashboard'), { index: false }));
 
@@ -1150,6 +1195,41 @@ class YouTubeAutomationAgent {
         tags: req.body?.tags
       });
       return res.json({ success: true, result });
+    });
+
+    // Auth0 SSO for the studio UI. The browser runs the PKCE redirect; the server
+    // exchanges the code and validates the id_token so no secret reaches the page.
+    this.app.get('/api/auth/config', (req, res) => {
+      return res.json({ success: true, result: this.sso.publicConfig(this.requestOrigin(req)) });
+    });
+
+    this.app.post('/api/auth/token', async (req, res) => {
+      const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+      if (!this.allowAuthAttempt(ip)) return res.status(429).json({ success: false, error: 'Terlalu banyak percobaan masuk. Coba lagi sebentar.' });
+      const code = String(req.body?.code || '').trim();
+      const codeVerifier = String(req.body?.codeVerifier || '').trim();
+      const expectedRedirect = this.sso.redirectUri || `${this.requestOrigin(req)}/`;
+      const redirectUri = String(req.body?.redirectUri || expectedRedirect).trim();
+      if (redirectUri !== expectedRedirect) {
+        return res.status(400).json({ success: false, error: 'redirect_uri tidak cocok dengan konfigurasi', code: 'redirect_mismatch' });
+      }
+      try {
+        const session = await this.sso.exchangeCode({ code, codeVerifier, redirectUri });
+        return res.json({
+          success: true,
+          result: {
+            idToken: session.idToken,
+            expiresAt: session.expiresAt,
+            principal: { email: session.principal.email, name: session.principal.name, via: session.principal.via }
+          }
+        });
+      } catch (error) {
+        return res.status(401).json({ success: false, error: error.message, code: error.code || 'AUTH0_INVALID' });
+      }
+    });
+
+    this.app.get('/api/auth/me', protect, (req, res) => {
+      return res.json({ success: true, result: req.principal || { via: 'open' } });
     });
 
     // Natural-language control surface for the studio chat. The model only picks
