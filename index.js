@@ -19,6 +19,8 @@ const { AutonomousChannelOperator } = require('./utils/autonomous-channel-operat
 const { ActivationMetrics } = require('./utils/activation-metrics');
 const { AnonymousTelemetry } = require('./utils/anonymous-telemetry');
 const { ProductionReadinessService } = require('./utils/production-readiness-service');
+const { YouTubeOAuthService } = require('./utils/youtube-oauth-service');
+const { validateYouTubeMetadata } = require('./utils/youtube-metadata-validator');
 const { GenerationRecoveryService, GENERATION_STAGES } = require('./utils/generation-recovery-service');
 const { ProvenanceService } = require('./utils/provenance-service');
 const { SceneRepairService } = require('./utils/scene-repair-service');
@@ -702,16 +704,179 @@ class YouTubeAutomationAgent {
     };
   }
 
+  async agentCommandContext() {
+    const [stats, jobs, pipeline, schedule, readiness] = await Promise.all([
+      this.db.getStats(),
+      this.db.listGenerationJobs(5, true),
+      this.db.getPipelineOverview(10),
+      this.db.getUpcomingSchedule(10),
+      this.readiness ? this.readiness.getSummary() : Promise.resolve({ status: 'unverified', checks: [] })
+    ]);
+    return { stats, jobs, pipeline, schedule, readiness };
+  }
+
+  agentContextSummary(context = {}) {
+    const stats = context.stats || {};
+    const jobs = context.jobs || [];
+    const pipeline = context.pipeline || [];
+    const running = jobs.filter(job => ['queued', 'running', 'awaiting_script'].includes(job.status));
+    return [
+      `productions=${stats.productions ?? 0}`,
+      `published=${stats.published ?? 0}`,
+      `pipeline=${pipeline.length}`,
+      `scheduled=${(context.schedule || []).length}`,
+      `readiness=${context.readiness?.status || 'unverified'}`,
+      `blocking=${(context.readiness?.blockingFailures || []).join(',') || 'none'}`,
+      `active_jobs=${running.map(job => `${job.id}:${job.status}:${job.progress}%`).join(' ') || 'none'}`
+    ].join(' ');
+  }
+
+  async planAgentCommand(message, context) {
+    const actions = ['generate', 'readiness', 'status', 'schedule', 'youtube_status', 'answer'];
+    const prompt = [
+      'You route requests for a local YouTube automation studio.',
+      `Pick exactly one action from: ${actions.join(', ')}.`,
+      'generate: queue a new video production (needs "topic").',
+      'readiness: run the production pipeline checks.',
+      'status: report queue, pipeline and readiness state.',
+      'schedule: list upcoming publish slots.',
+      'youtube_status: report the YouTube connection.',
+      'answer: reply to a question using the state below.',
+      '',
+      `STATE: ${this.agentContextSummary(context)}`,
+      `REQUEST: ${message}`,
+      '',
+      'Reply with JSON only: {"action":"...","topic":"...","length":"short|medium|long","answer":"..."}'
+    ].join('\n');
+
+    try {
+      const service = new AITextService(this.credentials?.credentials || {}, {
+        allowEnvFallback: this.credentials?.allowEnvFallback !== false
+      });
+      const text = await service.generateText(prompt, { maxTokens: 500, temperature: 0.2 });
+      const match = String(text || '').match(/\{[\s\S]*\}/);
+      if (match) {
+        const plan = JSON.parse(match[0]);
+        if (actions.includes(plan.action)) return plan;
+      }
+    } catch (error) {
+      this.logger.warn(`Agent command planning fell back to rules: ${error.message}`);
+    }
+    return this.heuristicAgentPlan(message);
+  }
+
+  heuristicAgentPlan(message) {
+    const text = message.toLowerCase();
+    const topic = message.match(/(?:tentang|topik|soal)\s+(.+)$/i)?.[1]?.trim();
+    if (/(readiness|kesiapan|cek pipeline|periksa pipeline)/.test(text)) return { action: 'readiness' };
+    if (/(youtube|kanal|channel).*(status|sambung|hubung|konek)|(status|koneksi|sambung|hubung).*(youtube|kanal)/.test(text)) {
+      return { action: 'youtube_status' };
+    }
+    if (/(jadwal|kalender|schedule)/.test(text)) return { action: 'schedule' };
+    if (/(buat|produksi|generate|video baru)/.test(text)) return { action: 'generate', topic, length: 'medium' };
+    return { action: 'status' };
+  }
+
+  async executeAgentCommand(plan, message, context) {
+    const action = plan.action;
+    if (action === 'generate') {
+      const topic = String(plan.topic || '').trim();
+      if (!topic) {
+        const asked = await this.planAgentCommand(`extract the video topic from: ${message}`, context).catch(() => null);
+        if (!asked?.topic) {
+          return { action, reply: 'Sebutkan topiknya, misalnya: "buat video tentang sejarah Candi Borobudur".' };
+        }
+        return this.executeAgentCommand({ ...plan, topic: asked.topic }, message, context);
+      }
+      const length = ['short', 'medium', 'long'].includes(plan.length) ? plan.length : 'medium';
+      const started = await this.startGenerationJob({ topic: topic.slice(0, 200), length, source: 'agent' });
+      const job = started?.result || started;
+      return {
+        action,
+        jobId: job?.id || null,
+        productionId: job?.productionId || job?.production_id || null,
+        reply: `Produksi "${topic}" masuk antrean sebagai ${job?.id || 'job baru'}. Pantau progresnya di tab Studio Produksi.`
+      };
+    }
+
+    if (action === 'readiness') {
+      if (!this.readiness) return { action, reply: 'Layanan readiness belum siap di workspace ini.' };
+      const result = await this.readiness.run({});
+      const failed = (result.checks || []).filter(check => check.status === 'failed').map(check => check.label);
+      return {
+        action,
+        reply: result.status === 'passed'
+          ? `Semua ${result.checks.length} pemeriksaan lulus. Pipeline siap produksi.`
+          : result.status === 'warning'
+            ? `Pemeriksaan selesai dengan ${result.summary.warnings} peringatan, tidak ada yang memblokir.`
+            : `Readiness gagal: ${failed.join(', ') || 'lihat detail'}.`
+      };
+    }
+
+    if (action === 'schedule') {
+      const slots = context.schedule || [];
+      return {
+        action,
+        reply: slots.length
+          ? `${slots.length} slot terjadwal. Terdekat: ${slots.slice(0, 3).map(slot => `${slot.publish_time || slot.publishTime || slot.id}`).join(', ')}.`
+          : 'Belum ada slot tayang terjadwal. Antrekan produksi dulu di tab Kalender atau Studio.'
+      };
+    }
+
+    if (action === 'youtube_status') {
+      const status = await this.youtubeOAuth.status(this.credentials).catch(error => ({ error: error.message }));
+      if (status.error) return { action, reply: `YouTube belum bisa dipakai: ${status.error}` };
+      return {
+        action,
+        reply: status.connected
+          ? `Terhubung ke channel ${status.channel?.title || '(tanpa nama)'} dengan ${status.scopes.length} izin.`
+          : 'YouTube belum terhubung. Buka Pengaturan → Hubungkan dengan Google OAuth.'
+      };
+    }
+
+    if (action === 'answer' && plan.answer) return { action, reply: plan.answer };
+
+    const stats = context.stats || {};
+    const pipeline = context.pipeline || [];
+    const jobs = context.jobs || [];
+    const running = jobs.filter(job => ['queued', 'running', 'awaiting_script'].includes(job.status));
+    return {
+      action: 'status',
+      reply: [
+        `${stats.productions ?? 0} produksi tersimpan, ${stats.published ?? 0} sudah tayang.`,
+        `${pipeline.filter(item => item.hasVideo).length} punya file video final.`,
+        running.length ? `${running.length} job sedang berjalan (${running.map(job => `${job.stage} ${job.progress}%`).join(', ')}).` : 'Tidak ada job berjalan.',
+        `Readiness: ${context.readiness?.status || 'unverified'}${context.readiness?.blockingFailures?.length ? ` (blocker: ${context.readiness.blockingFailures.join(', ')})` : ''}.`
+      ].join(' ')
+    };
+  }
+
+  suggestYouTubeRedirectUri(req) {
+    const proto = String(req.get('x-forwarded-proto') || req.protocol || 'http').split(',')[0].trim();
+    const host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+    return `${proto}://${host}/api/youtube/oauth/callback`;
+  }
+
   setupAPI() {
+    this.youtubeOAuth = this.youtubeOAuth || new YouTubeOAuthService({ logger: this.logger });
     this.app.use(express.json({ limit: '1mb' }));
-    this.app.use(express.static(path.join(__dirname, 'dashboard')));
+    this.app.use(express.static(path.join(__dirname, 'dashboard'), { index: false }));
 
     if (!process.env.API_KEY) {
       this.logger.warn('API_KEY is not set; mutating API routes are unprotected');
     }
     
-    // Main dashboard route
-    this.app.get('/', (req, res) => {
+    // Primary UI: Indonesian studio wired to the live pipeline.
+    this.app.get('/', (_req, res) => {
+      res.sendFile(path.join(__dirname, 'dashboard', 'studio.html'));
+    });
+
+    this.app.get('/studio', (_req, res) => {
+      res.sendFile(path.join(__dirname, 'dashboard', 'studio.html'));
+    });
+
+    // Classic English dashboard, kept for its Playwright suite.
+    this.app.get('/classic', (_req, res) => {
       res.sendFile(path.join(__dirname, 'dashboard', 'index.html'));
     });
     
@@ -975,6 +1140,132 @@ class YouTubeAutomationAgent {
         return res.json({ success: true, result });
       } catch (error) {
         return res.status(error.status || 500).json({ success: false, error: error.message });
+      }
+    });
+
+    this.app.post('/api/metadata/validate', protect, async (req, res) => {
+      const result = validateYouTubeMetadata({
+        title: req.body?.title,
+        description: req.body?.description,
+        tags: req.body?.tags
+      });
+      return res.json({ success: true, result });
+    });
+
+    // Natural-language control surface for the studio chat. The model only picks
+    // from a fixed action list; every action runs through an existing endpoint.
+    this.app.post('/api/agent/command', protect, async (req, res) => {
+      const message = String(req.body?.message || '').trim();
+      if (!message) return res.status(400).json({ error: 'A message is required' });
+      if (message.length > 500) return res.status(400).json({ error: 'Keep commands under 500 characters' });
+      try {
+        const context = await this.agentCommandContext();
+        const plan = await this.planAgentCommand(message, context);
+        const outcome = await this.executeAgentCommand(plan, message, context);
+        return res.json({ success: true, result: outcome });
+      } catch (error) {
+        return res.status(error.status || 500).json({ success: false, error: error.message });
+      }
+    });
+
+    this.app.get('/api/youtube/oauth/status', protect, async (req, res) => {
+      try {
+        const status = await this.youtubeOAuth.status(this.credentials);
+        return res.json({
+          success: true,
+          result: { ...status, suggestedRedirectUri: this.suggestYouTubeRedirectUri(req) }
+        });
+      } catch (error) {
+        return res.status(error.status || 500).json({ success: false, error: error.message });
+      }
+    });
+
+    this.app.post('/api/youtube/oauth/client', protect, async (req, res) => {
+      try {
+        const saved = await this.credentials.saveYouTubeClient({
+          clientId: req.body?.clientId,
+          clientSecret: req.body?.clientSecret,
+          redirectUri: req.body?.redirectUri || this.suggestYouTubeRedirectUri(req)
+        });
+        const status = await this.youtubeOAuth.status(this.credentials);
+        return res.json({ success: true, result: { ...status, saved } });
+      } catch (error) {
+        return res.status(error.status || 500).json({ success: false, error: error.message });
+      }
+    });
+
+    this.app.post('/api/youtube/oauth/start', protect, async (req, res) => {
+      try {
+        const { authUrl, state, expiresInSeconds } = this.youtubeOAuth.start(this.credentials, {
+          workspaceId: this.currentWorkspaceId()
+        });
+        return res.json({ success: true, result: { authUrl, state, expiresInSeconds } });
+      } catch (error) {
+        return res.status(error.status || 500).json({ success: false, error: error.message, code: error.code });
+      }
+    });
+
+    // Manual fallback for deployments whose redirect URI cannot be registered in Google Cloud.
+    this.app.post('/api/youtube/oauth/exchange', protect, async (req, res) => {
+      try {
+        const result = await this.youtubeOAuth.completeWithCode(this.credentials, {
+          code: req.body?.code,
+          workspaceId: this.currentWorkspaceId()
+        });
+        this.emitEvent('youtube_connected', { channel: result.channel?.title || null });
+        return res.json({ success: true, result: { ...await this.youtubeOAuth.status(this.credentials), channel: result.channel } });
+      } catch (error) {
+        return res.status(error.status || 500).json({ success: false, error: error.message });
+      }
+    });
+
+    this.app.post('/api/youtube/oauth/disconnect', protect, async (_req, res) => {
+      try {
+        const result = await this.youtubeOAuth.disconnect(this.credentials);
+        this.emitEvent('youtube_disconnected', {});
+        return res.json({ success: true, result });
+      } catch (error) {
+        return res.status(error.status || 500).json({ success: false, error: error.message });
+      }
+    });
+
+    // Google redirects the browser here, so this route is protected by the OAuth
+    // state value instead of the API key.
+    this.app.get('/api/youtube/oauth/callback', async (req, res) => {
+      const page = ({ ok, message, channel }) => {
+        const title = ok ? 'YouTube connected' : 'YouTube connection failed';
+        return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{font:15px/1.5 system-ui,sans-serif;background:#0f1115;color:#e7e9ee;display:grid;place-items:center;height:100vh;margin:0}
+main{max-width:34rem;padding:2rem;border:1px solid #262b36;border-radius:14px;background:#151922}
+h1{font-size:1.15rem;margin:0 0 .6rem}p{margin:.4rem 0;color:#a9b0c0}a{color:#7db3ff}</style></head>
+<body><main><h1>${title}</h1><p>${message}</p>${channel ? `<p>Channel: <strong>${channel}</strong></p>` : ''}
+<p><a href="/#settings">Back to Channel setup</a></p></main>
+<script>
+if (window.opener) { try { window.opener.postMessage({ type: 'youtube-oauth', ok: ${ok} }, location.origin); } catch (error) {} }
+${ok ? 'setTimeout(() => window.close(), 1200);' : ''}
+</script></body></html>`;
+      };
+      try {
+        if (req.query.error) {
+          throw Object.assign(new Error(String(req.query.error_description || req.query.error)), { status: 400 });
+        }
+        const entry = this.youtubeOAuth.consumeState(String(req.query.state || ''));
+        const result = await this.runInWorkspace(entry.workspaceId, async () => {
+          const completed = await this.youtubeOAuth.completeWithCode(this.credentials, {
+            code: req.query.code,
+            workspaceId: entry.workspaceId
+          });
+            this.emitEvent('youtube_connected', { channel: completed.channel?.title || null }, entry.workspaceId);
+          return completed;
+        });
+        return res.type('html').send(page({
+          ok: true,
+          message: 'Authorization finished. You can close this tab.',
+          channel: result.channel?.title || null
+        }));
+      } catch (error) {
+        return res.status(error.status || 400).type('html').send(page({ ok: false, message: error.message }));
       }
     });
 

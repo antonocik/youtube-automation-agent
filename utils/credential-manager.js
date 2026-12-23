@@ -13,6 +13,14 @@ async function writePrivateFile(filePath, contents) {
   await fs.chmod(filePath, 0o600).catch(() => {});
 }
 
+const YOUTUBE_SCOPES = [
+  'https://www.googleapis.com/auth/youtube.upload',
+  'https://www.googleapis.com/auth/youtube',
+  'https://www.googleapis.com/auth/youtube.readonly',
+  'https://www.googleapis.com/auth/yt-analytics.readonly',
+  'https://www.googleapis.com/auth/youtube.force-ssl'
+];
+
 class CredentialManager {
   constructor(options = {}) {
     this.logger = new Logger('CredentialManager');
@@ -112,17 +120,9 @@ class CredentialManager {
       this.credentials.youtube.redirect_uris[0]
     );
 
-    const scopes = [
-      'https://www.googleapis.com/auth/youtube.upload',
-      'https://www.googleapis.com/auth/youtube',
-      'https://www.googleapis.com/auth/youtube.readonly',
-      'https://www.googleapis.com/auth/yt-analytics.readonly',
-      'https://www.googleapis.com/auth/youtube.force-ssl'
-    ];
-
     const authUrl = oauth2Client.generateAuthUrl({
       access_type: 'offline',
-      scope: scopes,
+      scope: YOUTUBE_SCOPES,
     });
 
     console.log(chalk.cyan('\n🔗 Please visit this URL to authorize the application:'));
@@ -169,6 +169,113 @@ class CredentialManager {
   hasYouTubeScope(scope) {
     const granted = String(this.tokens?.youtube?.scope || '');
     return granted.split(/\s+/).includes(scope);
+  }
+
+  getYouTubeClientConfig() {
+    const youtube = this.credentials.youtube || {};
+    return {
+      clientId: youtube.client_id || '',
+      clientSecret: youtube.client_secret || '',
+      redirectUri: youtube.redirect_uris?.[0] || ''
+    };
+  }
+
+  async saveYouTubeClient({ clientId, clientSecret, redirectUri } = {}) {
+    const existing = this.getYouTubeClientConfig();
+    const id = String(clientId || existing.clientId || '').trim();
+    const secret = String(clientSecret || existing.clientSecret || '').trim();
+    const redirect = String(redirectUri || existing.redirectUri || '').trim();
+    if (!id || !secret || !redirect) {
+      const error = new Error('OAuth client ID, client secret and redirect URI are all required');
+      error.status = 400;
+      throw error;
+    }
+    if (!/^https?:\/\/[^\s/]+/i.test(redirect)) {
+      const error = new Error('Redirect URI must be an absolute http(s) URL');
+      error.status = 400;
+      throw error;
+    }
+    this.credentials.youtube = { client_id: id, client_secret: secret, redirect_uris: [redirect] };
+    await this.saveCredentials();
+    return { clientId: id, redirectUri: redirect };
+  }
+
+  createYouTubeAuthUrl(state) {
+    const config = this.getYouTubeClientConfig();
+    if (!config.clientId || !config.clientSecret || !config.redirectUri) {
+      const error = new Error('Save the YouTube OAuth client ID, secret and redirect URI first');
+      error.status = 400;
+      error.code = 'YOUTUBE_CLIENT_MISSING';
+      throw error;
+    }
+    const oauth2Client = new google.auth.OAuth2(config.clientId, config.clientSecret, config.redirectUri);
+    const authUrl = oauth2Client.generateAuthUrl({
+      access_type: 'offline',
+      prompt: 'consent',
+      scope: YOUTUBE_SCOPES,
+      state
+    });
+    return { authUrl, redirectUri: config.redirectUri };
+  }
+
+  async exchangeYouTubeCode(code) {
+    const config = this.getYouTubeClientConfig();
+    if (!config.clientId || !config.clientSecret || !config.redirectUri) {
+      const error = new Error('Save the YouTube OAuth client ID, secret and redirect URI first');
+      error.status = 400;
+      error.code = 'YOUTUBE_CLIENT_MISSING';
+      throw error;
+    }
+    if (!code) {
+      const error = new Error('Authorization code is required');
+      error.status = 400;
+      throw error;
+    }
+    const oauth2Client = new google.auth.OAuth2(config.clientId, config.clientSecret, config.redirectUri);
+    let tokens;
+    try {
+      ({ tokens } = await oauth2Client.getToken(String(code).trim()));
+    } catch (cause) {
+      const reason = cause?.response?.data?.error || cause?.message || 'token exchange failed';
+      const hint = reason === 'invalid_client'
+        ? 'Google rejected the OAuth client. Check the client ID and secret, and confirm the redirect URI is registered for this client.'
+        : reason === 'redirect_uri_mismatch'
+          ? 'The redirect URI does not match the value registered in Google Cloud Console.'
+          : reason === 'invalid_grant'
+            ? 'The authorization code was already used or has expired. Start the connection again.'
+            : 'Google refused to exchange the authorization code.';
+      const error = new Error(`${hint} (${reason})`);
+      error.status = 400;
+      error.code = 'YOUTUBE_TOKEN_EXCHANGE_FAILED';
+      throw error;
+    }
+    if (!tokens?.access_token) {
+      const error = new Error('Google did not return an access token for this code');
+      error.status = 400;
+      throw error;
+    }
+    this.tokens.youtube = tokens;
+    await this.saveTokens();
+    return tokens;
+  }
+
+  async clearYouTubeTokens() {
+    delete this.tokens.youtube;
+    await this.saveTokens();
+  }
+
+  getYouTubeConnectionStatus() {
+    const config = this.getYouTubeClientConfig();
+    const tokens = this.tokens.youtube || null;
+    return {
+      clientConfigured: Boolean(config.clientId && config.clientSecret && config.redirectUri),
+      clientId: config.clientId,
+      redirectUri: config.redirectUri,
+      hasClientSecret: Boolean(config.clientSecret),
+      connected: Boolean(tokens?.access_token || tokens?.refresh_token),
+      scopes: String(tokens?.scope || '').split(/\s+/).filter(Boolean),
+      expiryDate: tokens?.expiry_date || null
+    };
   }
 
   // OpenAI API Setup

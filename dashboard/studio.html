@@ -1,0 +1,1639 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YTAgent Studio — Otomatisasi Konten YouTube</title>
+  <style>
+    :root {
+      --bg-app: #020617;
+      --bg-panel: #0f172a;
+      --bg-card: #1e293b;
+      --bg-input: #090d16;
+      --border: #1e293b;
+      --border-light: #334155;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --primary: #0284c7;
+      --primary-hover: #0369a1;
+      --danger: #dc2626;
+      --danger-hover: #b91c1c;
+      --success: #059669;
+      --success-hover: #047857;
+      --indigo: #4f46e5;
+      --indigo-hover: #4338ca;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-app);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      line-height: 1.5;
+    }
+
+    @media (min-width: 768px) {
+      body {
+        flex-direction: row;
+      }
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg-panel); }
+    ::-webkit-scrollbar-thumb { background: var(--border-light); border-radius: 99px; }
+
+    /* Mobile Header */
+    .mobile-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    @media (min-width: 768px) {
+      .mobile-header { display: none; }
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--danger);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      flex-shrink: 0;
+    }
+
+    .brand-title { font-weight: 700; font-size: 15px; color: #fff; }
+    .brand-sub { font-size: 11px; color: var(--text-muted); }
+
+    /* Sidebar */
+    .sidebar {
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      width: 100%;
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .sidebar.open { display: flex; }
+
+    @media (min-width: 768px) {
+      .sidebar {
+        display: flex;
+        width: 256px;
+        min-height: 100vh;
+      }
+    }
+
+    .sidebar-header {
+      display: none;
+      padding: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    @media (min-width: 768px) {
+      .sidebar-header { display: flex; align-items: center; gap: 12px; }
+    }
+
+    .nav-list {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nav-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.15s ease;
+    }
+
+    .nav-btn:hover {
+      background: rgba(30, 41, 59, 0.6);
+      color: #fff;
+    }
+
+    .nav-btn.active {
+      background: rgba(2, 132, 199, 0.15);
+      color: #38bdf8;
+      border-color: rgba(56, 189, 248, 0.3);
+    }
+
+    .sidebar-footer {
+      padding: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .pill-success { background: rgba(16, 185, 129, 0.15); color: #34d399; }
+    .pill-warn { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
+    .pill-info { background: rgba(56, 189, 248, 0.15); color: #38bdf8; }
+    .pill-neutral { background: #1e293b; color: #cbd5e1; }
+    .pill-danger { background: rgba(239, 68, 68, 0.15); color: #f87171; }
+
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+    .progress-track {
+      width: 100%;
+      height: 6px;
+      background: var(--bg-card);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: #0ea5e9;
+      border-radius: 99px;
+    }
+
+    /* Main Workspace */
+    .main-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .topbar {
+      background: rgba(15, 23, 42, 0.9);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .topbar-title { font-size: 17px; font-weight: 600; color: #fff; }
+    .topbar-sub { font-size: 12px; color: var(--text-muted); }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-success:hover { background: var(--success-hover); }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-danger:hover { background: var(--danger-hover); }
+    .btn-indigo { background: var(--indigo); color: #fff; }
+    .btn-indigo:hover { background: var(--indigo-hover); }
+    .btn-secondary { background: var(--bg-card); border-color: var(--border-light); color: #e2e8f0; }
+    .btn-secondary:hover { background: #334155; }
+    .btn-sm { padding: 5px 10px; font-size: 11px; border-radius: 8px; }
+    .btn-full { width: 100%; }
+
+    /* Content Container */
+    .content {
+      padding: 24px;
+      max-width: 1280px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .tab-panel { display: none; flex-direction: column; gap: 20px; }
+    .tab-panel.active { display: flex; animation: fadeIn 0.2s ease; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Cards & Grids */
+    .card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .card-title { font-size: 14px; font-weight: 600; color: #fff; }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+
+    @media (min-width: 960px) {
+      .grid-2 { grid-template-columns: 1fr 1fr; }
+      .grid-3-asym { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+
+    .stat-label { font-size: 12px; color: var(--text-muted); }
+    .stat-value { font-size: 28px; font-weight: 700; color: #fff; margin: 6px 0 2px; }
+    .stat-hint { font-size: 11px; }
+
+    /* Forms & Inputs */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    label { font-size: 12px; color: var(--text-muted); }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="time"],
+    select,
+    textarea {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      padding: 9px 12px;
+      color: #fff;
+      font-size: 12px;
+      font-family: inherit;
+      outline: none;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: #38bdf8;
+    }
+
+    /* Table */
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+    th {
+      padding: 10px 12px;
+      color: var(--text-muted);
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 12px;
+      border-bottom: 1px solid rgba(30, 41, 59, 0.6);
+      vertical-align: middle;
+    }
+    tr:hover td { background: rgba(30, 41, 59, 0.3); }
+
+    /* Terminal & Chat */
+    .terminal {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      height: 220px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .chat-box {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      height: 500px;
+    }
+
+    .chat-messages {
+      flex: 1;
+      padding: 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-size: 13px;
+    }
+
+    .msg-row { display: flex; gap: 10px; max-width: 85%; }
+    .msg-row.user { align-self: flex-end; flex-direction: row-reverse; }
+    .msg-avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .msg-bubble {
+      padding: 10px 14px;
+      border-radius: 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-light);
+      color: #e2e8f0;
+    }
+    .msg-row.user .msg-bubble {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .chat-form {
+      padding: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+    }
+
+    /* Toast */
+    .toast-container {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 340px;
+      width: calc(100% - 32px);
+      pointer-events: none;
+    }
+
+    .toast {
+      pointer-events: auto;
+      background: var(--bg-card);
+      border: 1px solid #38bdf8;
+      color: #e0f2fe;
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 500;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+      transition: opacity 0.25s ease;
+    }
+
+    .toast.success { border-color: #34d399; color: #d1fae5; }
+    .toast.warning { border-color: #fbbf24; color: #fef3c7; }
+
+    /* Utility */
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .text-sky { color: #38bdf8; }
+    .text-emerald { color: #34d399; }
+    .text-amber { color: #fbbf24; }
+    .text-muted { color: var(--text-muted); }
+    .small { font-size: 11px; }
+
+    .sidebar { justify-content: flex-start; }
+    .nav-list { flex: 0 0 auto; }
+    .sidebar-footer { margin-top: auto; }
+    .pill { white-space: nowrap; }
+    .tab-panel > .card + .card { margin-top: 16px; }
+    .grid-2 + .card, .grid-3-asym + .card, .grid-4 + .card, .grid-4 + .grid-3-asym { margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="brand-icon">&#9654;</div>
+      <div>
+        <div class="brand-title">YTAgent Studio</div>
+        <div class="brand-sub" id="brand-sub">Pipeline lokal</div>
+      </div>
+    </div>
+    <nav class="nav-list">
+      <button type="button" class="nav-btn active" data-tab="dashboard">Dashboard</button>
+      <button type="button" class="nav-btn" data-tab="kalender">Kalender &amp; Antrean</button>
+      <button type="button" class="nav-btn" data-tab="video">Video Channel</button>
+      <button type="button" class="nav-btn" data-tab="studio">Studio Produksi</button>
+      <button type="button" class="nav-btn" data-tab="skills">Skill Pack &amp; Linter</button>
+      <button type="button" class="nav-btn" data-tab="agent">Chat Agent AI</button>
+      <button type="button" class="nav-btn" data-tab="pengaturan">Pengaturan</button>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="small text-muted" style="font-weight:700;letter-spacing:.08em;margin-bottom:8px;">STATUS KONEKSI</div>
+      <div class="status-row"><span class="text-muted">LLM Provider</span><span class="pill pill-neutral" id="status-llm">memuat</span></div>
+      <div class="status-row"><span class="text-muted">YouTube OAuth</span><span class="pill pill-warn" id="status-yt-badge"><span class="dot"></span>memuat</span></div>
+      <div class="status-row"><span class="text-muted">Readiness</span><span class="pill pill-neutral" id="status-readiness">memuat</span></div>
+      <div class="progress-track" style="margin:12px 0 6px;"><div class="progress-fill" id="status-progress" style="width:0%"></div></div>
+      <div class="small text-muted" id="status-progress-label">Tidak ada job berjalan</div>
+    </div>
+  </aside>
+
+  <div class="main-wrap">
+    <header class="mobile-header">
+      <button type="button" class="btn btn-secondary btn-sm" id="mobile-menu-btn" aria-label="Buka menu">&#9776;</button>
+      <div class="brand-title" style="font-size:14px;">YTAgent Studio</div>
+      <div style="width:34px;"></div>
+    </header>
+
+    <main class="content">
+      <div class="topbar">
+        <div>
+          <div class="topbar-title" id="page-title">Dashboard Otomatisasi</div>
+          <div class="topbar-sub" id="page-subtitle">Status pipeline, antrean produksi, dan log agen.</div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-primary" id="btn-run-readiness">Jalankan Readiness</button>
+          <button type="button" class="btn btn-secondary" id="btn-api-key">Kunci API</button>
+          <span class="pill pill-info" id="channel-badge">Channel</span>
+        </div>
+      </div>
+
+      <!-- TAB 1: DASHBOARD -->
+      <section id="tab-dashboard" class="tab-panel active">
+        <div class="grid-4">
+          <div class="card">
+            <div class="stat-label">Total Produksi</div>
+            <div class="stat-value" id="stat-productions">0</div>
+            <div class="stat-hint text-muted">tersimpan di workspace ini</div>
+          </div>
+          <div class="card">
+            <div class="stat-label">Video Dirender</div>
+            <div class="stat-value" id="stat-rendered">0</div>
+            <div class="stat-hint text-emerald">punya file MP4 final</div>
+          </div>
+          <div class="card">
+            <div class="stat-label">Sudah Tayang</div>
+            <div class="stat-value" id="stat-published">0</div>
+            <div class="stat-hint text-muted">terkirim ke YouTube</div>
+          </div>
+          <div class="card">
+            <div class="stat-label">Perlu Perhatian</div>
+            <div class="stat-value" id="stat-attention">0</div>
+            <div class="stat-hint text-amber" id="stat-attention-hint">semua pipeline sehat</div>
+          </div>
+        </div>
+
+        <div class="grid-3-asym">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Antrean &amp; Produksi Terbaru</div>
+              <button type="button" class="btn btn-secondary btn-sm" data-goto="kalender">Lihat antrean lengkap &rarr;</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Produksi</th><th>Judul</th><th>Job</th><th>Status</th><th>Video</th></tr>
+                </thead>
+                <tbody id="dashboard-queue-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><div class="card-title">Audit Log Agen</div></div>
+            <div id="audit-log-list" style="display:flex; flex-direction:column; gap:10px; font-size:12px; max-height:320px; overflow-y:auto;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: KALENDER & ANTREAN -->
+      <section id="tab-kalender" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Antrekan Produksi dari Topik</div>
+              <div class="small text-muted">Setiap topik menjadi satu job produksi nyata (Gemini + Edge-TTS + FFmpeg).</div>
+            </div>
+          </div>
+          <form id="plan-form" class="form-grid">
+            <div style="grid-column: span 2;">
+              <label for="plan-topics">Topik (pisahkan dengan koma)</label>
+              <input type="text" id="plan-topics" required placeholder="Sejarah Candi Borobudur, Misteri Palung Mariana" />
+            </div>
+            <div>
+              <label for="plan-length">Durasi target</label>
+              <select id="plan-length">
+                <option value="short">Short · 2–4 menit</option>
+                <option value="medium" selected>Medium · 8–12 menit</option>
+                <option value="long">Long · 15–20 menit</option>
+              </select>
+            </div>
+            <div style="display:flex; align-items:flex-end; gap:8px;">
+              <button type="submit" class="btn btn-primary btn-full">+ Antrekan Produksi</button>
+              <button type="button" class="btn btn-secondary btn-full" id="btn-save-ideas">Simpan sebagai Ide</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Backlog Ide</div>
+              <div class="small text-muted">Ide yang disimpan tanpa langsung diproduksi. Satu klik mengubahnya menjadi job.</div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Topik</th><th>Gaya</th><th>Status</th><th style="text-align:right;">Aksi</th></tr></thead>
+              <tbody id="idea-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Job Produksi</div>
+            <span class="small text-muted">Alur: <span class="mono text-sky">queued &rarr; running &rarr; completed &rarr; needs_attention</span></span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Job</th><th>Topik</th><th>Stage</th><th>Progres</th><th>Status</th><th style="text-align:right;">Aksi</th></tr></thead>
+              <tbody id="job-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div class="card-title">Slot Tayang Terjadwal</div></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Slot</th><th>Produksi</th><th>Jadwal</th><th>Status</th></tr></thead>
+              <tbody id="schedule-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: VIDEO CHANNEL -->
+      <section id="tab-video" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Video Lokal Siap Pakai</div>
+              <div class="small text-muted">File MP4 yang benar-benar ada di disk. Pratinjau memakai API key Anda.</div>
+            </div>
+          </div>
+          <div id="channel-videos-grid" class="grid-3"></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title">Snapshot Channel YouTube</div></div>
+          <div id="channel-snapshot" class="small text-muted">Butuh koneksi YouTube. Tanpa OAuth, hanya video lokal di atas yang bisa dipakai.</div>
+        </div>
+      </section>
+
+      <!-- TAB 4: STUDIO PRODUKSI -->
+      <section id="tab-studio" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><div class="card-title">Produksi Video Baru</div></div>
+            <div class="form-group">
+              <label for="studio-niche">Topik / Niche</label>
+              <input type="text" id="studio-niche" placeholder="Misteri segitiga Bermuda" />
+            </div>
+            <div class="grid-2" style="gap:12px; margin-bottom:16px;">
+              <div>
+                <label for="studio-format">Durasi</label>
+                <select id="studio-format">
+                  <option value="short">Short · 2–4 menit</option>
+                  <option value="medium" selected>Medium · 8–12 menit</option>
+                  <option value="long">Long · 15–20 menit</option>
+                </select>
+              </div>
+              <div>
+                <label for="studio-voice">Suara narasi (TTS)</label>
+                <input type="text" id="studio-voice" value="id-ID-ArdiNeural" />
+              </div>
+            </div>
+            <button type="button" id="btn-studio-build" class="btn btn-success btn-full">Mulai Produksi Video Sekarang</button>
+            <div class="small text-muted" style="margin-top:10px;" id="studio-note">Suara disimpan ke pengaturan sebelum job dimulai.</div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><div class="card-title">Progres Render</div></div>
+            <div id="studio-terminal" class="terminal">
+              <div class="text-muted"># Menunggu perintah produksi...</div>
+            </div>
+            <div id="studio-result" class="small" style="margin-top:12px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: SKILL PACK & LINTER -->
+      <section id="tab-skills" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><div class="card-title">Linter Judul &amp; Metadata</div></div>
+            <div class="form-group">
+              <label for="linter-title">Judul video</label>
+              <input type="text" id="linter-title" value="7 Fakta Luar Angkasa yang Belum Banyak Diketahui" />
+            </div>
+            <div class="form-group">
+              <label for="linter-hook">Hook pembuka</label>
+              <textarea id="linter-hook" rows="2">Tahukah kamu kalau satu hari di Venus lebih lama daripada satu tahunnya?</textarea>
+            </div>
+            <div class="form-group">
+              <label for="linter-tags">Tag (pisahkan koma)</label>
+              <input type="text" id="linter-tags" value="luar angkasa, fakta sains, venus" />
+            </div>
+            <button type="button" class="btn btn-primary" id="btn-lint">Validasi dengan aturan YouTube</button>
+            <div id="linter-result" style="background:var(--bg-input); border:1px solid var(--border); border-radius:12px; padding:12px; font-size:12px; display:flex; flex-direction:column; gap:8px; margin-top:12px;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><div class="card-title">Pemeriksaan Pipeline (Readiness)</div></div>
+            <div id="skills-checks" style="display:flex; flex-direction:column; gap:8px;" class="small text-muted">Memuat hasil terakhir…</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: CHAT AGENT -->
+      <section id="tab-agent" class="tab-panel">
+        <div class="chat-box">
+          <div style="padding:14px 18px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+            <span class="card-title">Asisten Bahasa Alami</span>
+            <span class="small text-muted">Aksi nyata: produksi, readiness, jadwal, status YouTube</span>
+          </div>
+          <div id="chat-messages" class="chat-messages">
+            <div class="msg-row">
+              <div class="msg-avatar">AI</div>
+              <div class="msg-bubble">
+                Halo! Perintah yang bisa saya jalankan:<br>
+                &bull; <em>"buat video tentang sejarah Kerajaan Majapahit"</em><br>
+                &bull; <em>"jalankan readiness"</em> &bull; <em>"status pipeline"</em><br>
+                &bull; <em>"lihat jadwal"</em> &bull; <em>"status youtube"</em>
+              </div>
+            </div>
+          </div>
+          <form id="chat-form" class="chat-form">
+            <input type="text" id="chat-input" required maxlength="500" placeholder="Ketik perintah untuk agen..." />
+            <button type="submit" class="btn btn-primary">Kirim</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB 7: PENGATURAN -->
+      <section id="tab-pengaturan" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><div class="card-title">1. Model &amp; Suara</div></div>
+            <div class="form-group">
+              <label>Provider teks aktif</label>
+              <div class="small text-muted" id="cfg-text-provider">memuat…</div>
+            </div>
+            <div class="form-group">
+              <label for="cfg-tts-provider">Provider TTS</label>
+              <select id="cfg-tts-provider"></select>
+            </div>
+            <div class="form-group">
+              <label for="cfg-tts-voice">Suara TTS</label>
+              <input type="text" id="cfg-tts-voice" placeholder="id-ID-ArdiNeural" />
+            </div>
+            <div class="form-group">
+              <label for="cfg-text-model">Override model teks <span class="text-muted">(opsional)</span></label>
+              <input type="text" id="cfg-text-model" placeholder="gemini-2.5-flash" />
+            </div>
+            <button type="button" id="btn-save-settings" class="btn btn-primary">Simpan pengaturan</button>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
+                <div class="card-title">2. YouTube Data API v3</div>
+                <span class="pill pill-warn" id="yt-badge"><span class="dot"></span>Belum terhubung</span>
+              </div>
+            </div>
+            <p class="small text-muted" id="yt-status" style="margin-bottom:12px;">Memeriksa koneksi…</p>
+            <div class="form-group">
+              <label for="yt-client-id">OAuth client ID</label>
+              <input type="text" id="yt-client-id" placeholder="1234567890-abc.apps.googleusercontent.com" />
+            </div>
+            <div class="form-group">
+              <label for="yt-client-secret">OAuth client secret</label>
+              <input type="password" id="yt-client-secret" placeholder="Tempel dari Google Cloud Console" />
+            </div>
+            <div class="form-group">
+              <label for="yt-redirect">Authorized redirect URI</label>
+              <input type="text" id="yt-redirect" />
+              <div class="small text-muted" style="margin-top:6px;">Daftarkan nilai ini persis di Google Cloud &rarr; Credentials &rarr; OAuth client.</div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" id="btn-save-client">Simpan client</button>
+              <button type="button" class="btn btn-danger" id="btn-connect-yt">Hubungkan dengan Google OAuth</button>
+              <button type="button" class="btn btn-secondary" id="btn-disconnect-yt">Putuskan</button>
+            </div>
+            <details style="margin-top:12px;">
+              <summary class="small text-muted">Redirect URI ditolak? Selesaikan dengan kode otorisasi</summary>
+              <div class="form-group" style="margin-top:10px;">
+                <input type="text" id="yt-code" placeholder="4/0AX4XfWh…" />
+              </div>
+              <button type="button" class="btn btn-secondary" id="btn-finish-code">Selesaikan dengan kode</button>
+            </details>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">3. Status Readiness</div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-readiness-2">Jalankan ulang</button>
+          </div>
+          <div id="readiness-checks" style="display:flex; flex-direction:column; gap:8px;" class="small text-muted">Memuat…</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    var $ = function (selector) { return document.querySelector(selector); };
+    var $$ = function (selector) { return Array.prototype.slice.call(document.querySelectorAll(selector)); };
+
+    var state = {
+      dash: null,
+      details: {},
+      youtube: null,
+      jobTimer: null,
+      activeJob: null,
+      tab: 'dashboard'
+    };
+
+    var tabMeta = {
+      dashboard: ['Dashboard Otomatisasi', 'Status pipeline, antrean produksi, dan log agen.'],
+      kalender: ['Kalender & Antrean', 'Antrekan produksi dari topik dan pantau job yang berjalan.'],
+      video: ['Video Channel', 'File MP4 lokal yang siap diunggah, plus snapshot channel bila YouTube terhubung.'],
+      studio: ['Studio Produksi', 'Topik menjadi naskah Gemini, narasi TTS, dan MP4 final di mesin ini.'],
+      skills: ['Skill Pack & Linter', 'Validasi judul, hook, dan metadata memakai aturan YouTube yang dipakai pipeline.'],
+      agent: ['Chat Agent AI', 'Perintah bahasa alami yang menjalankan aksi nyata di pipeline.'],
+      pengaturan: ['Pengaturan & Kredensial', 'Model, suara, OAuth YouTube, dan status readiness.']
+    };
+
+    function escapeHTML(value) {
+      return String(value === null || value === undefined ? '' : value)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function apiKey() { return localStorage.getItem('yaa_api_key') || ''; }
+
+    function requestApiKey() {
+      var key = prompt('Masukkan API_KEY dari .env. Nilainya hanya disimpan di browser ini.', apiKey());
+      if (key !== null) localStorage.setItem('yaa_api_key', key.trim());
+      return key;
+    }
+
+    async function api(path, options, retry) {
+      options = options || {};
+      if (retry === undefined) retry = true;
+      var headers = Object.assign(
+        options.body ? { 'Content-Type': 'application/json' } : {},
+        apiKey() ? { 'x-api-key': apiKey() } : {},
+        options.headers || {}
+      );
+      var response = await fetch(path, Object.assign({}, options, { headers: headers }));
+      if (response.status === 401 && retry && requestApiKey() !== null) return api(path, options, false);
+      var data = await response.json().catch(function () { return {}; });
+      if (!response.ok) {
+        var error = new Error(data.error || response.statusText || 'Permintaan gagal');
+        error.data = data;
+        throw error;
+      }
+      return data;
+    }
+
+    function showToast(message, type) {
+      var container = $('#toast-container');
+      var toast = document.createElement('div');
+      toast.className = 'toast ' + (type || '');
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(function () {
+        toast.style.opacity = '0';
+        setTimeout(function () { toast.remove(); }, 250);
+      }, 4200);
+    }
+
+    var PILL = {
+      completed: 'pill-success', published: 'pill-success', passed: 'pill-success', connected: 'pill-success',
+      needs_attention: 'pill-warn', awaiting_script: 'pill-warn', warning: 'pill-warn', stale: 'pill-warn',
+      failed: 'pill-danger', rejected: 'pill-danger', blocked: 'pill-danger',
+      running: 'pill-info', recoverable: 'pill-info', scheduled: 'pill-info',
+      queued: 'pill-neutral', pending: 'pill-neutral', unverified: 'pill-neutral', skipped: 'pill-neutral', draft: 'pill-neutral'
+    };
+
+    function pill(status, text) {
+      var cls = PILL[status] || 'pill-neutral';
+      return '<span class="pill ' + cls + '">' + escapeHTML(text || status || 'unknown') + '</span>';
+    }
+
+    function label(value) {
+      return String(value || '')
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, function (letter) { return letter.toUpperCase(); });
+    }
+
+    function switchTab(tabId) {
+      if (!tabMeta[tabId]) tabId = 'dashboard';
+      state.tab = tabId;
+      $$('.tab-panel').forEach(function (panel) { panel.classList.remove('active'); });
+      var target = $('#tab-' + tabId);
+      if (target) target.classList.add('active');
+      $$('.nav-btn').forEach(function (button) {
+        button.classList.toggle('active', button.getAttribute('data-tab') === tabId);
+      });
+      $('#page-title').textContent = tabMeta[tabId][0];
+      $('#page-subtitle').textContent = tabMeta[tabId][1];
+      $('#sidebar').classList.remove('open');
+      if (tabId === 'pengaturan') loadYouTubeStatus().catch(function () {});
+      if (tabId === 'video') loadChannelSnapshot();
+    }
+
+    /* ---------- dashboard data ---------- */
+
+    function activeJobOf(jobs) {
+      return (jobs || []).find(function (job) {
+        return ['queued', 'running', 'awaiting_script'].indexOf(job.status) !== -1;
+      }) || null;
+    }
+
+    function renderSidebarStatus() {
+      var system = (state.dash && state.dash.system) || {};
+      var provider = system.textProvider || {};
+      var llm = $('#status-llm');
+      llm.textContent = provider.provider ? provider.provider.replace('Google ', '') : 'belum ada';
+      llm.className = 'pill ' + (provider.provider ? 'pill-success' : 'pill-warn');
+      if (provider.model) $('#brand-sub').textContent = provider.provider + ' · ' + provider.model;
+
+      var readiness = (state.dash && state.dash.readiness) || { status: 'unverified' };
+      var readinessPill = $('#status-readiness');
+      readinessPill.textContent = label(readiness.status || 'unverified');
+      readinessPill.className = 'pill ' + (PILL[readiness.status] || 'pill-neutral');
+
+      var yt = state.youtube || {};
+      var ytPill = $('#status-yt-badge');
+      ytPill.className = 'pill ' + (yt.connected ? 'pill-success' : 'pill-warn');
+      ytPill.innerHTML = '<span class="dot"></span>' + (yt.connected ? 'Terhubung' : 'Belum terhubung');
+
+      var job = activeJobOf(state.dash && state.dash.jobs);
+      $('#status-progress').style.width = (job ? job.progress : 0) + '%';
+      $('#status-progress-label').textContent = job
+        ? label(job.stage) + ' · ' + job.progress + '%'
+        : (state.dash && state.dash.jobs && state.dash.jobs.length ? 'Job terakhir selesai' : 'Belum ada job');
+    }
+
+    function jobTopic(job) {
+      return (job.details && (job.details.topic || job.details.strategy?.topic)) || job.topic || '—';
+    }
+
+    function renderDashboard() {
+      var dash = state.dash || {};
+      var stats = dash.stats || {};
+      var pipeline = dash.pipeline || [];
+      var jobs = dash.jobs || [];
+      var readiness = dash.readiness || {};
+
+      $('#channel-badge').textContent = (dash.profile && dash.profile.channel_name) || 'Channel utama';
+
+      var rendered = pipeline.filter(function (item) { return item.hasVideo; });
+      var attention = pipeline.filter(function (item) {
+        return ['needs_attention', 'failed', 'rejected'].indexOf(item.status) !== -1;
+      });
+      $('#stat-productions').textContent = stats.productions || 0;
+      $('#stat-rendered').textContent = rendered.length;
+      $('#stat-published').textContent = stats.published || 0;
+      $('#stat-attention').textContent = attention.length;
+      $('#stat-attention-hint').textContent = (readiness.blockingFailures && readiness.blockingFailures.length)
+        ? 'blocker: ' + readiness.blockingFailures.join(', ')
+        : attention.length ? 'tinjau hasil produksi' : 'semua pipeline sehat';
+
+      var rows = pipeline.slice(0, 6).map(function (item) {
+        var detail = state.details[item.id] || {};
+        var title = (detail.seo && detail.seo.title) || (detail.strategy && detail.strategy.topic) || item.id;
+        var job = jobs.find(function (candidate) { return candidate.production_id === item.id; });
+        return '<tr>' +
+          '<td class="mono text-muted">' + escapeHTML(String(item.id).slice(5, 17)) + '</td>' +
+          '<td style="font-weight:500;">' + escapeHTML(title) + '</td>' +
+          '<td class="text-muted mono small">' + escapeHTML(job ? job.id.slice(4, 16) : '—') + '</td>' +
+          '<td>' + pill(item.status) + '</td>' +
+          '<td>' + (item.hasVideo ? '<span class="text-emerald small">MP4 siap</span>' : '<span class="text-muted small">belum</span>') + '</td>' +
+          '</tr>';
+      }).join('');
+      $('#dashboard-queue-body').innerHTML = rows || '<tr><td colspan="5" class="text-muted small">Belum ada produksi. Mulai dari tab Studio Produksi.</td></tr>';
+
+      var events = (dash.events || []).slice(0, 12);
+      $('#audit-log-list').innerHTML = events.length
+        ? events.map(function (event) {
+          var time = String(event.created_at || '').slice(11, 16) || '—';
+          var text = event.message || label(event.event_type || event.type || 'event');
+          return '<div style="border-left:2px solid #0284c7; padding-left:10px;">' +
+            '<span class="mono small text-muted" style="margin-right:8px;">' + escapeHTML(time) + '</span>' +
+            '<span>' + escapeHTML(text) + '</span></div>';
+        }).join('')
+        : '<div class="text-muted small">Belum ada event tercatat.</div>';
+
+      renderJobs(jobs);
+      renderIdeas(dash.ideas || []);
+      renderSchedule(dash.schedule || []);
+      renderVideos(pipeline, rendered);
+      renderReadiness(dash.readiness);
+      renderSidebarStatus();
+    }
+
+    function renderJobs(jobs) {
+      var body = $('#job-body');
+      if (!body) return;
+      body.innerHTML = (jobs || []).map(function (job) {
+        var status = job.status === 'completed' && job.stage === 'needs_attention' ? 'needs_attention' : job.status;
+        var actions = '';
+        if (['queued', 'running'].indexOf(job.status) !== -1) {
+          actions = '<button type="button" class="btn btn-secondary btn-sm" data-cancel-job="' + escapeHTML(job.id) + '">Batalkan</button>';
+        } else if (job.status === 'awaiting_script') {
+          actions = '<button type="button" class="btn btn-secondary btn-sm" data-resume-job="' + escapeHTML(job.id) + '">Lanjutkan</button>';
+        } else if (job.status === 'recoverable' || job.status === 'failed') {
+          actions = '<button type="button" class="btn btn-secondary btn-sm" data-resume-job="' + escapeHTML(job.id) + '">Pulihkan</button>';
+        }
+        return '<tr>' +
+          '<td class="mono small text-muted">' + escapeHTML(job.id) + '</td>' +
+          '<td>' + escapeHTML(jobTopic(job)) + '</td>' +
+          '<td class="small text-muted">' + escapeHTML(label(job.stage)) + '</td>' +
+          '<td style="min-width:110px;"><div class="progress-track"><div class="progress-fill" style="width:' + Number(job.progress || 0) + '%"></div></div><span class="small text-muted">' + Number(job.progress || 0) + '%</span></td>' +
+          '<td>' + pill(status, status === 'needs_attention' ? 'needs attention' : status) + '</td>' +
+          '<td style="text-align:right; white-space:nowrap;">' + actions + '</td>' +
+          '</tr>';
+      }).join('') || '<tr><td colspan="6" class="text-muted small">Belum ada job produksi.</td></tr>';
+    }
+
+    function renderIdeas(ideas) {
+      var body = $('#idea-body');
+      if (!body) return;
+      body.innerHTML = (ideas || []).map(function (idea) {
+        var status = idea.status || 'idea';
+        var action = status === 'generated'
+          ? '<button type="button" class="btn btn-secondary btn-sm" data-generate-idea="' + escapeHTML(idea.id) + '">Produksi ulang</button>'
+          : '<button type="button" class="btn btn-secondary btn-sm" data-generate-idea="' + escapeHTML(idea.id) + '">Produksi</button>';
+        return '<tr>' +
+          '<td style="font-weight:500;">' + escapeHTML(idea.topic) + '</td>' +
+          '<td class="small text-muted">' + escapeHTML(idea.style || '—') + '</td>' +
+          '<td>' + pill(status, label(status)) + '</td>' +
+          '<td style="text-align:right; white-space:nowrap;">' + action + '</td>' +
+          '</tr>';
+      }).join('') || '<tr><td colspan="4" class="text-muted small">Backlog kosong. Simpan topik lewat tombol "Simpan sebagai Ide".</td></tr>';
+    }
+
+    function renderSchedule(schedule) {
+      var body = $('#schedule-body');
+      if (!body) return;
+      body.innerHTML = (schedule || []).map(function (slot) {
+        return '<tr>' +
+          '<td class="mono small text-muted">' + escapeHTML(slot.schedule_id || slot.id || '—') + '</td>' +
+          '<td class="mono small">' + escapeHTML(slot.production_id || slot.content_id || '—') + '</td>' +
+          '<td class="text-muted">' + escapeHTML(slot.publish_time || slot.scheduled_publish_time || '—') + '</td>' +
+          '<td>' + pill(slot.status || slot.schedule_status || 'pending') + '</td>' +
+          '</tr>';
+      }).join('') || '<tr><td colspan="4" class="text-muted small">Belum ada slot tayang. Slot dibuat saat produksi dijadwalkan.</td></tr>';
+    }
+
+    function renderVideos(pipeline, rendered) {
+      var grid = $('#channel-videos-grid');
+      if (!grid) return;
+      grid.innerHTML = rendered.map(function (item) {
+        var detail = state.details[item.id] || {};
+        var title = (detail.seo && detail.seo.title) || (detail.strategy && detail.strategy.topic) || item.id;
+        var video = (item.assets && item.assets.video) || {};
+        var duration = video.duration || item.estimated_duration || '—';
+        return '<div style="background:var(--bg-input); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:10px;">' +
+          '<div class="small text-muted mono">' + escapeHTML(String(item.id).slice(5, 21)) + '</div>' +
+          '<div style="font-weight:600; font-size:13px; color:#fff;">' + escapeHTML(title) + '</div>' +
+          '<div class="small text-muted">Durasi ' + escapeHTML(duration) + ' · ' + escapeHTML(item.status) + '</div>' +
+          '<div style="display:flex; gap:8px; flex-wrap:wrap;">' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-play-video="' + escapeHTML(item.id) + '">Pratinjau MP4</button>' +
+          '<a class="btn btn-secondary btn-sm" href="#pipeline" data-open-pipeline="' + escapeHTML(item.id) + '">Detail</a>' +
+          '</div></div>';
+      }).join('') || '<div class="text-muted small" style="padding:12px;">Belum ada video final. Jalankan produksi di tab Studio.</div>';
+    }
+
+    function renderReadiness(readiness) {
+      var data = readiness || {};
+      var checks = data.checks || [];
+      var html = checks.map(function (check) {
+        var message = check.message || check.hint || '';
+        return '<div style="display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-bottom:1px solid var(--border);">' +
+          '<div style="min-width:92px;">' + pill(check.status) + '</div>' +
+          '<div><div style="color:#fff; font-weight:600;">' + escapeHTML(check.label || check.id) + '</div>' +
+          '<div class="small text-muted">' + escapeHTML(message) + '</div></div></div>';
+      }).join('');
+      $$('#skills-checks, #readiness-checks').forEach(function (node) {
+        node.innerHTML = checks.length ? html : '<div class="text-muted small">Belum ada hasil readiness. Klik "Jalankan Readiness".</div>';
+      });
+      var summary = data.summary || {};
+      var readinessPill = $('#status-readiness');
+      if (readinessPill) {
+        readinessPill.textContent = label(data.status || 'unverified');
+        readinessPill.className = 'pill ' + (PILL[data.status] || 'pill-neutral');
+      }
+      var hint = $('#stat-attention-hint');
+      if (hint && summary.blockingFailures && summary.blockingFailures.length) {
+        hint.textContent = 'blocker: ' + summary.blockingFailures.join(', ');
+      }
+    }
+
+    /* ---------- loaders ---------- */
+
+    async function loadDashboard() {
+      var data = await api('/api/dashboard');
+      state.dash = data;
+      var pipeline = data.pipeline || [];
+      var details = {};
+      await Promise.all(pipeline.slice(0, 8).map(async function (item) {
+        try {
+          details[item.id] = await api('/api/content/' + encodeURIComponent(item.id));
+        } catch (error) {
+          details[item.id] = null;
+        }
+      }));
+      state.details = details;
+      renderDashboard();
+      fillSettingsForm();
+      return data;
+    }
+
+    async function loadChannelSnapshot() {
+      var node = $('#channel-snapshot');
+      if (!node) return;
+      if (!state.youtube || !state.youtube.connected) {
+        node.innerHTML = '<span class="text-muted">Belum terhubung ke YouTube. Hubungkan dulu di tab Pengaturan.</span>';
+        return;
+      }
+      node.innerHTML = '<span class="text-muted">Memuat snapshot channel…</span>';
+      try {
+        var data = await api('/api/analytics/channel?refresh=1');
+        var channel = data.channel || {};
+        node.innerHTML = '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px;">' +
+          '<div><div class="stat-label">Channel</div><div style="color:#fff; font-weight:600;">' + escapeHTML(channel.title || '—') + '</div></div>' +
+          '<div><div class="stat-label">Subscriber</div><div style="color:#fff; font-weight:600;">' + escapeHTML(channel.subscribers || 0) + '</div></div>' +
+          '<div><div class="stat-label">Video</div><div style="color:#fff; font-weight:600;">' + escapeHTML(channel.videos || 0) + '</div></div>' +
+          '<div><div class="stat-label">Views</div><div style="color:#fff; font-weight:600;">' + escapeHTML(channel.views || 0) + '</div></div>' +
+          '</div>';
+      } catch (error) {
+        node.innerHTML = '<span class="text-amber">' + escapeHTML(error.message) + '</span>';
+      }
+    }
+
+    /* ---------- actions ---------- */
+
+    async function startProduction(topic, length, voice) {
+      if (voice) {
+        await api('/api/settings', { method: 'PUT', body: JSON.stringify({ tts_voice: voice }) }).catch(function () {});
+      }
+      var data = await api('/generate', { method: 'POST', body: JSON.stringify({ topic: topic, length: length }) });
+      return data.result || data;
+    }
+
+    async function watchJob(jobId, onLine) {
+      var started = Date.now();
+      var lastLine = '';
+      while (Date.now() - started < 40 * 60 * 1000) {
+        var job = await api('/api/jobs/' + encodeURIComponent(jobId));
+        var line = label(job.stage) + ' · ' + job.progress + '%' + (job.error ? ' · ' + job.error : '');
+        if (line !== lastLine) {
+          onLine(line, job);
+          lastLine = line;
+        }
+        if (['completed', 'needs_attention', 'failed', 'cancelled'].indexOf(job.status) !== -1) return job;
+        await new Promise(function (resolve) { setTimeout(resolve, 3000); });
+      }
+      throw new Error('Waktu tunggu job habis. Cek tab Kalender untuk status terbaru.');
+    }
+
+    async function runStudioBuild() {
+      var button = $('#btn-studio-build');
+      var terminal = $('#studio-terminal');
+      var resultNode = $('#studio-result');
+      var topic = $('#studio-niche').value.trim();
+      var length = $('#studio-format').value;
+      var voice = $('#studio-voice').value.trim();
+      if (!topic) {
+        showToast('Isi topik video dulu.', 'error');
+        return;
+      }
+      button.disabled = true;
+      resultNode.innerHTML = '';
+      terminal.innerHTML = '<div class="text-sky">[1/3] Mengantrekan produksi "' + escapeHTML(topic) + '"…</div>';
+      try {
+        var job = await startProduction(topic, length, voice);
+        terminal.innerHTML += '<div>[2/3] Job ' + escapeHTML(job.id) + ' berjalan. Naskah Gemini, narasi TTS, lalu render FFmpeg.</div>';
+        var finished = await watchJob(job.id, function (line) {
+          terminal.innerHTML += '<div class="text-muted">' + escapeHTML(line) + '</div>';
+          terminal.scrollTop = terminal.scrollHeight;
+        });
+        terminal.innerHTML += '<div class="' + (finished.status === 'failed' ? 'text-amber' : 'text-emerald') + '" style="font-weight:700;">[3/3] ' +
+          escapeHTML(label(finished.status)) + (finished.production_id ? ' · ' + escapeHTML(finished.production_id) : '') + '</div>';
+        if (finished.production_id) {
+          resultNode.innerHTML = '<a class="btn btn-secondary btn-sm" href="#" data-play-video="' + escapeHTML(finished.production_id) + '">Pratinjau MP4</a>';
+        }
+        showToast('Produksi selesai: ' + label(finished.status) + '.', finished.status === 'failed' ? 'error' : 'success');
+        await loadDashboard().catch(function () {});
+      } catch (error) {
+        terminal.innerHTML += '<div class="text-amber">' + escapeHTML(error.message) + '</div>';
+        showToast(error.message, 'error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    async function runReadiness(button) {
+      if (button) button.disabled = true;
+      showToast('Menjalankan pemeriksaan pipeline…');
+      try {
+        var data = await api('/api/readiness/run', { method: 'POST', body: '{}' });
+        renderReadiness(data.result);
+        var status = data.result.status;
+        showToast('Readiness: ' + label(status) + '.', status === 'failed' ? 'error' : 'success');
+        await loadDashboard().catch(function () {});
+      } catch (error) {
+        showToast(error.message, 'error');
+      } finally {
+        if (button) button.disabled = false;
+      }
+    }
+
+    async function planTopics() {
+      var topics = $('#plan-topics').value.split(',').map(function (topic) { return topic.trim(); }).filter(Boolean);
+      var length = $('#plan-length').value;
+      if (!topics.length) throw new Error('Isi minimal satu topik.');
+      var jobs = [];
+      for (var i = 0; i < topics.length; i++) {
+        var job = await startProduction(topics[i], length);
+        jobs.push(job);
+      }
+      $('#plan-topics').value = '';
+      await loadDashboard().catch(function () {});
+      return jobs;
+    }
+
+    /* ---------- youtube ---------- */
+
+    function renderYouTube(status) {
+      state.youtube = status || {};
+      var badge = $('#yt-badge');
+      var text = $('#yt-status');
+      if (status && status.connected) {
+        badge.className = 'pill pill-success';
+        badge.innerHTML = '<span class="dot"></span>Terhubung';
+        text.innerHTML = 'Terhubung ke <strong>' + escapeHTML((status.channel && status.channel.title) || 'channel') + '</strong> · ' +
+          escapeHTML(status.scopes.length) + ' izin aktif.';
+      } else {
+        badge.className = 'pill pill-warn';
+        badge.innerHTML = '<span class="dot"></span>Belum terhubung';
+        text.textContent = status && status.error
+          ? 'Perlu perhatian: ' + status.error
+          : status && status.clientConfigured
+            ? 'Client OAuth tersimpan. Klik "Hubungkan dengan Google OAuth".'
+            : 'Isi client ID, secret, dan redirect URI dari Google Cloud Console.';
+      }
+      if (status) {
+        if (status.clientId) $('#yt-client-id').value = status.clientId;
+        if (status.redirectUri || status.suggestedRedirectUri) {
+          if (!$('#yt-redirect').value) $('#yt-redirect').value = status.redirectUri || status.suggestedRedirectUri;
+        }
+      }
+      renderSidebarStatus();
+    }
+
+    async function loadYouTubeStatus() {
+      var data = await api('/api/youtube/oauth/status');
+      renderYouTube(data.result);
+      return data.result;
+    }
+
+    async function saveYouTubeClient() {
+      var payload = {
+        clientId: $('#yt-client-id').value.trim(),
+        clientSecret: $('#yt-client-secret').value.trim(),
+        redirectUri: $('#yt-redirect').value.trim()
+      };
+      if (!payload.clientId || !payload.redirectUri || (!payload.clientSecret && !(state.youtube && state.youtube.hasClientSecret))) {
+        throw new Error('Client ID, secret, dan redirect URI wajib diisi.');
+      }
+      var data = await api('/api/youtube/oauth/client', { method: 'POST', body: JSON.stringify(payload) });
+      $('#yt-client-secret').value = '';
+      renderYouTube(data.result);
+      return data.result;
+    }
+
+    function watchYouTube(popup) {
+      var started = Date.now();
+      var timer = setInterval(async function () {
+        if (Date.now() - started > 5 * 60 * 1000) return clearInterval(timer);
+        var status = null;
+        try { status = await loadYouTubeStatus(); } catch (error) { return; }
+        if (status && status.connected) {
+          clearInterval(timer);
+          if (popup && !popup.closed) popup.close();
+          showToast('YouTube terhubung' + (status.channel && status.channel.title ? ': ' + status.channel.title : '') + '.');
+          loadDashboard().catch(function () {});
+        }
+        return undefined;
+      }, 3000);
+    }
+
+    async function connectYouTube() {
+      var button = $('#btn-connect-yt');
+      button.disabled = true;
+      try {
+        await saveYouTubeClient();
+        var data = await api('/api/youtube/oauth/start', { method: 'POST', body: '{}' });
+        var popup = window.open(data.result.authUrl, 'youtube-oauth', 'width=540,height=720');
+        if (!popup) {
+          showToast('Popup diblokir — membuka layar izin di tab ini.', 'error');
+          window.location.href = data.result.authUrl;
+          return;
+        }
+        showToast('Setujui akses di jendela Google.');
+        watchYouTube(popup);
+      } catch (error) {
+        showToast(error.message, 'error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    /* ---------- settings ---------- */
+
+    function fillSettingsForm() {
+      var dash = state.dash || {};
+      var system = dash.system || {};
+      var settings = dash.settings || {};
+      var provider = system.textProvider || {};
+      $('#cfg-text-provider').textContent = provider.provider
+        ? provider.provider + ' · ' + (provider.model || 'default')
+        : 'Belum ada provider teks aktif';
+
+      var select = $('#cfg-tts-provider');
+      if (select && !select.options.length) {
+        var options = ['<option value="auto">Otomatis · urutan fallback</option>'];
+        (system.ttsProviders || []).forEach(function (item) {
+          options.push('<option value="' + escapeHTML(item.id) + '">' + escapeHTML(item.label || item.id) + (item.available ? '' : ' (belum siap)') + '</option>');
+        });
+        select.innerHTML = options.join('');
+      }
+      if (select) select.value = settings.tts_provider || 'auto';
+      if (!$('#cfg-tts-voice').value) $('#cfg-tts-voice').value = settings.tts_voice || '';
+      if (!$('#cfg-text-model').value) $('#cfg-text-model').value = settings.ai_text_model || '';
+    }
+
+    async function saveSettings() {
+      var payload = {
+        tts_provider: $('#cfg-tts-provider').value,
+        tts_voice: $('#cfg-tts-voice').value.trim(),
+        ai_text_model: $('#cfg-text-model').value.trim()
+      };
+      var data = await api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) });
+      state.dash = state.dash || {};
+      state.dash.settings = data.result;
+      fillSettingsForm();
+      showToast('Pengaturan tersimpan.');
+      await loadDashboard().catch(function () {});
+    }
+
+    /* ---------- linter ---------- */
+
+    async function runLinter() {
+      var title = $('#linter-title').value.trim();
+      var hook = $('#linter-hook').value.trim();
+      var tags = $('#linter-tags').value.split(',').map(function (tag) { return tag.trim(); }).filter(Boolean);
+      var box = $('#linter-result');
+      box.innerHTML = '<div class="text-muted">Memeriksa…</div>';
+      try {
+        var data = await api('/api/metadata/validate', {
+          method: 'POST',
+          body: JSON.stringify({ title: title, description: hook, tags: tags })
+        });
+        var result = data.result;
+        var rows = [];
+        rows.push('<div style="display:flex; justify-content:space-between;"><span class="text-muted">Panjang judul</span><span class="' +
+          (title.length <= 100 ? 'text-emerald' : 'text-amber') + '" style="font-weight:600;">' + title.length + '/100</span></div>');
+        rows.push('<div style="display:flex; justify-content:space-between;"><span class="text-muted">Hook 3 detik pertama</span><span class="' +
+          (hook.length >= 20 && hook.length <= 160 ? 'text-emerald' : 'text-amber') + '" style="font-weight:600;">' + hook.length + ' karakter</span></div>');
+        rows.push('<div style="display:flex; justify-content:space-between;"><span class="text-muted">Aturan metadata YouTube</span><span class="' +
+          (result.valid ? 'text-emerald' : 'text-amber') + '" style="font-weight:600;">' + (result.valid ? 'Lolos' : 'Ada masalah') + '</span></div>');
+        (result.errors || []).forEach(function (message) {
+          rows.push('<div class="text-amber">&bull; ' + escapeHTML(message) + '</div>');
+        });
+        (result.warnings || []).forEach(function (message) {
+          rows.push('<div class="text-muted">&bull; ' + escapeHTML(message) + '</div>');
+        });
+        box.innerHTML = rows.join('');
+      } catch (error) {
+        box.innerHTML = '<div class="text-amber">' + escapeHTML(error.message) + '</div>';
+      }
+    }
+
+    /* ---------- chat ---------- */
+
+    function appendMessage(role, text) {
+      var box = $('#chat-messages');
+      var row = document.createElement('div');
+      row.className = 'msg-row' + (role === 'user' ? ' user' : '');
+      if (role !== 'user') {
+        var avatar = document.createElement('div');
+        avatar.className = 'msg-avatar';
+        avatar.textContent = 'AI';
+        row.appendChild(avatar);
+      }
+      var bubble = document.createElement('div');
+      bubble.className = 'msg-bubble';
+      bubble.innerHTML = escapeHTML(text).replace(/\n/g, '<br>');
+      row.appendChild(bubble);
+      box.appendChild(row);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendCommand(message) {
+      appendMessage('user', message);
+      appendMessage('ai', 'Memproses…');
+      var box = $('#chat-messages');
+      var pending = box.lastElementChild.querySelector('.msg-bubble');
+      try {
+        var data = await api('/api/agent/command', { method: 'POST', body: JSON.stringify({ message: message }) });
+        pending.innerHTML = escapeHTML(data.result.reply).replace(/\n/g, '<br>');
+        if (data.result.action === 'generate' || data.result.action === 'readiness') {
+          loadDashboard().catch(function () {});
+        }
+      } catch (error) {
+        pending.innerHTML = '<span class="text-amber">' + escapeHTML(error.message) + '</span>';
+      }
+      box.scrollTop = box.scrollHeight;
+    }
+
+    /* ---------- media preview ---------- */
+
+    async function previewVideo(productionId) {
+      try {
+        var response = await fetch('/api/content/' + encodeURIComponent(productionId) + '/asset/video', {
+          headers: apiKey() ? { 'x-api-key': apiKey() } : {}
+        });
+        if (!response.ok) throw new Error('Video tidak bisa dibuka (' + response.status + ')');
+        var blob = await response.blob();
+        var url = URL.createObjectURL(blob);
+        window.open(url, '_blank');
+        setTimeout(function () { URL.revokeObjectURL(url); }, 5 * 60 * 1000);
+      } catch (error) {
+        showToast(error.message, 'error');
+      }
+    }
+
+    /* ---------- events ---------- */
+
+    function wireEvents() {
+      $('#mobile-menu-btn').addEventListener('click', function () {
+        $('#sidebar').classList.toggle('open');
+      });
+      $$('.nav-btn').forEach(function (button) {
+        button.addEventListener('click', function () { switchTab(button.getAttribute('data-tab')); });
+      });
+      $$('[data-goto]').forEach(function (button) {
+        button.addEventListener('click', function () { switchTab(button.getAttribute('data-goto')); });
+      });
+      $('#btn-api-key').addEventListener('click', function () {
+        requestApiKey();
+        loadDashboard().catch(function (error) { showToast(error.message, 'error'); });
+      });
+      $('#btn-run-readiness').addEventListener('click', function () { runReadiness(this); });
+      $('#btn-readiness-2').addEventListener('click', function () { runReadiness(this); });
+      $('#btn-studio-build').addEventListener('click', runStudioBuild);
+      $('#plan-form').addEventListener('submit', async function (event) {
+        event.preventDefault();
+        try {
+          var jobs = await planTopics();
+          showToast(jobs.length + ' produksi masuk antrean.');
+        } catch (error) {
+          showToast(error.message, 'error');
+        }
+      });
+      $('#btn-save-ideas').addEventListener('click', async function () {
+        var topics = $('#plan-topics').value.split(',').map(function (topic) { return topic.trim(); }).filter(Boolean);
+        if (!topics.length) return showToast('Isi minimal satu topik.', 'error');
+        try {
+          for (var i = 0; i < topics.length; i++) {
+            await api('/api/ideas', { method: 'POST', body: JSON.stringify({ topic: topics[i] }) });
+          }
+          $('#plan-topics').value = '';
+          showToast(topics.length + ' ide disimpan ke backlog.');
+          await loadDashboard().catch(function () {});
+        } catch (error) {
+          showToast(error.message, 'error');
+        }
+        return undefined;
+      });
+      $('#btn-save-settings').addEventListener('click', function () {
+        saveSettings().catch(function (error) { showToast(error.message, 'error'); });
+      });
+      $('#btn-save-client').addEventListener('click', function () {
+        saveYouTubeClient().then(function () { showToast('Client OAuth tersimpan.'); })
+          .catch(function (error) { showToast(error.message, 'error'); });
+      });
+      $('#btn-connect-yt').addEventListener('click', connectYouTube);
+      $('#btn-disconnect-yt').addEventListener('click', async function () {
+        if (!confirm('Putuskan YouTube? Unggahan dan analitik berhenti sampai tersambung lagi.')) return;
+        try {
+          var data = await api('/api/youtube/oauth/disconnect', { method: 'POST', body: '{}' });
+          renderYouTube(data.result);
+          showToast('YouTube diputuskan.');
+          loadDashboard().catch(function () {});
+        } catch (error) {
+          showToast(error.message, 'error');
+        }
+      });
+      $('#btn-finish-code').addEventListener('click', async function () {
+        var code = $('#yt-code').value.trim();
+        if (!code) return showToast('Tempel kode otorisasi dulu.', 'error');
+        try {
+          var data = await api('/api/youtube/oauth/exchange', { method: 'POST', body: JSON.stringify({ code: code }) });
+          $('#yt-code').value = '';
+          renderYouTube(data.result);
+          showToast('YouTube terhubung.');
+          loadDashboard().catch(function () {});
+        } catch (error) {
+          showToast(error.message, 'error');
+        }
+        return undefined;
+      });
+      $('#btn-lint').addEventListener('click', runLinter);
+      $('#chat-form').addEventListener('submit', function (event) {
+        event.preventDefault();
+        var input = $('#chat-input');
+        var message = input.value.trim();
+        if (!message) return;
+        input.value = '';
+        sendCommand(message);
+      });
+      document.addEventListener('click', function (event) {
+        var play = event.target.closest('[data-play-video]');
+        if (play) {
+          event.preventDefault();
+          previewVideo(play.getAttribute('data-play-video'));
+          return;
+        }
+        var idea = event.target.closest('[data-generate-idea]');
+        if (idea) {
+          api('/api/ideas/' + encodeURIComponent(idea.getAttribute('data-generate-idea')) + '/generate', {
+            method: 'POST',
+            body: JSON.stringify({ length: 'medium' })
+          })
+            .then(function (data) {
+              showToast('Ide diproduksi sebagai ' + ((data.result && data.result.id) || 'job baru') + '.');
+              return loadDashboard();
+            })
+            .catch(function (error) { showToast(error.message, 'error'); });
+          return;
+        }
+        var cancel = event.target.closest('[data-cancel-job]');
+        if (cancel) {
+          api('/api/jobs/' + encodeURIComponent(cancel.getAttribute('data-cancel-job')) + '/cancel', { method: 'POST', body: '{}' })
+            .then(function () { showToast('Pembatalan diminta.'); return loadDashboard(); })
+            .catch(function (error) { showToast(error.message, 'error'); });
+          return;
+        }
+        var resume = event.target.closest('[data-resume-job]');
+        if (resume) {
+          api('/api/jobs/' + encodeURIComponent(resume.getAttribute('data-resume-job')) + '/resume', { method: 'POST', body: '{}' })
+            .then(function () { showToast('Job dilanjutkan.'); return loadDashboard(); })
+            .catch(function (error) { showToast(error.message, 'error'); });
+          return;
+        }
+        var open = event.target.closest('[data-open-pipeline]');
+        if (open) {
+          event.preventDefault();
+          $('#channel-snapshot').innerHTML = '<span class="text-muted">Produksi ' + escapeHTML(open.getAttribute('data-open-pipeline')) + ' — buka tab Kalender untuk aksi lanjutan.</span>';
+          switchTab('kalender');
+        }
+      });
+      window.addEventListener('message', function (event) {
+        if (event.origin === location.origin && event.data && event.data.type === 'youtube-oauth') {
+          loadYouTubeStatus().catch(function () {});
+        }
+      });
+    }
+
+    async function boot() {
+      wireEvents();
+      switchTab(location.hash ? location.hash.replace('#', '') : 'dashboard');
+      try {
+        await loadDashboard();
+      } catch (error) {
+        showToast(error.message, 'error');
+      }
+      loadYouTubeStatus().catch(function () {});
+      setInterval(function () {
+        if (document.hidden) return;
+        loadDashboard().catch(function () {});
+      }, 20000);
+    }
+
+    document.addEventListener('DOMContentLoaded', boot);
+  })();
+  </script>
+</body>
+</html>

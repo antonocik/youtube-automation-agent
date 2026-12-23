@@ -16,7 +16,9 @@ const ui = {
   lastExportPack: null,
   sse: null,
   sseConnected: false,
-  sseDebounceTimer: null
+  sseDebounceTimer: null,
+  youtube: null,
+  youtubePoll: null
 };
 
 const $ = selector => document.querySelector(selector);
@@ -1054,6 +1056,165 @@ function populateSettings(profile = {}, settings = {}, providers = [], system = 
   }
 }
 
+function youtubeForm() {
+  return $('#youtube-form');
+}
+
+function renderYouTubeStatus(status) {
+  ui.youtube = status || {};
+  const form = youtubeForm();
+  if (!form) return;
+  const statusNode = $('#youtube-status');
+  const channelNode = $('#youtube-channel');
+  const disconnectButton = $('#youtube-disconnect');
+  const connectButton = $('#youtube-connect');
+
+  if (!form.elements.redirectUri.value) {
+    form.elements.redirectUri.value = status?.redirectUri || status?.suggestedRedirectUri || '';
+  }
+  if (status?.clientId && document.activeElement !== form.elements.clientId) {
+    form.elements.clientId.value = status.clientId;
+  }
+  form.elements.clientSecret.placeholder = status?.hasClientSecret
+    ? 'Saved — leave blank to keep it'
+    : 'Client secret from Google Cloud Console';
+
+  channelNode.classList.toggle('hidden', !status?.connected || !status?.channel);
+  $('#youtube-channel-name').textContent = status?.channel?.title || '';
+  $('#youtube-channel-meta').textContent = status?.channel
+    ? `${status.channel.subscribers.toLocaleString()} subscriber(s) · ${status.channel.videos.toLocaleString()} video(s) · ${status.scopes.length} granted scope(s)`
+    : '';
+
+  if (status?.connected) {
+    statusNode.textContent = status.channel
+      ? `Connected to ${status.channel.title}. Uploads and channel analytics use this login.`
+      : 'Authorization saved; the account exposed no channel yet.';
+    connectButton.textContent = 'Reconnect YouTube';
+    disconnectButton.classList.remove('hidden');
+  } else {
+    statusNode.textContent = status?.error
+      ? `YouTube authorization needs attention: ${status.error}`
+      : status?.clientConfigured
+        ? 'OAuth client saved. Click Connect YouTube to authorize the channel.'
+        : 'Add your Google OAuth client ID, secret and redirect URI, then connect the channel.';
+    connectButton.textContent = 'Connect YouTube';
+    disconnectButton.classList.add('hidden');
+  }
+  connectButton.disabled = false;
+}
+
+async function loadYouTubeStatus() {
+  const data = await api('/api/youtube/oauth/status');
+  renderYouTubeStatus(data.result);
+  return data.result;
+}
+
+async function saveYouTubeClient() {
+  const form = youtubeForm();
+  const payload = {
+    clientId: form.elements.clientId.value.trim(),
+    clientSecret: form.elements.clientSecret.value.trim(),
+    redirectUri: form.elements.redirectUri.value.trim()
+  };
+  if (!payload.clientId || !payload.redirectUri || (!payload.clientSecret && !ui.youtube?.hasClientSecret)) {
+    throw new Error('Client ID, client secret and redirect URI are all required.');
+  }
+  const data = await api('/api/youtube/oauth/client', { method: 'POST', body: JSON.stringify(payload) });
+  form.elements.clientSecret.value = '';
+  renderYouTubeStatus(data.result);
+  return data.result;
+}
+
+function watchYouTubeAuthorization(popup) {
+  const startedAt = Date.now();
+  clearInterval(ui.youtubePoll);
+  ui.youtubePoll = setInterval(async () => {
+    if (Date.now() - startedAt > 5 * 60 * 1000) return clearInterval(ui.youtubePoll);
+    let status = null;
+    try {
+      status = await loadYouTubeStatus();
+    } catch (error) {
+      return undefined;
+    }
+    if (status?.connected) {
+      clearInterval(ui.youtubePoll);
+      if (popup && !popup.closed) popup.close();
+      showToast(status.channel?.title ? `YouTube connected: ${status.channel.title}` : 'YouTube connected.');
+      refreshDashboard(true).catch(() => {});
+    }
+    return undefined;
+  }, 3000);
+}
+
+async function connectYouTube() {
+  const button = $('#youtube-connect');
+  button.disabled = true;
+  try {
+    await saveYouTubeClient();
+    const { result } = await api('/api/youtube/oauth/start', { method: 'POST', body: '{}' });
+    const popup = window.open(result.authUrl, 'youtube-oauth', 'width=540,height=720');
+    if (!popup) {
+      showToast('Popup blocked — opening the consent screen in this tab.', 'error');
+      window.location.href = result.authUrl;
+      return;
+    }
+    showToast('Approve access in the Google window.');
+    watchYouTubeAuthorization(popup);
+  } catch (error) {
+    showToast(error.message, 'error');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function initYouTubePanel() {
+  const form = youtubeForm();
+  if (!form) return;
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+      await saveYouTubeClient();
+      showToast('OAuth client saved.');
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  });
+  $('#youtube-connect').addEventListener('click', connectYouTube);
+  $('#youtube-disconnect').addEventListener('click', async () => {
+    if (!confirm('Disconnect YouTube? Uploads and analytics stop until you connect again.')) return;
+    try {
+      const data = await api('/api/youtube/oauth/disconnect', { method: 'POST', body: '{}' });
+      renderYouTubeStatus(data.result);
+      showToast('YouTube disconnected.');
+      refreshDashboard(true).catch(() => {});
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  });
+  $('#youtube-code-submit').addEventListener('click', async () => {
+    const code = $('#youtube-code').value.trim();
+    if (!code) return showToast('Paste the authorization code first.', 'error');
+    try {
+      const data = await api('/api/youtube/oauth/exchange', { method: 'POST', body: JSON.stringify({ code }) });
+      $('#youtube-code').value = '';
+      renderYouTubeStatus(data.result);
+      showToast(data.result?.channel?.title ? `YouTube connected: ${data.result.channel.title}` : 'YouTube connected.');
+      refreshDashboard(true).catch(() => {});
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+    return undefined;
+  });
+  window.addEventListener('message', event => {
+    if (event.origin === location.origin && event.data?.type === 'youtube-oauth') {
+      loadYouTubeStatus().catch(() => {});
+    }
+  });
+  loadYouTubeStatus().catch(error => {
+    $('#youtube-status').textContent = `Could not read the YouTube connection: ${error.message}`;
+  });
+}
+
 const viewDescriptions = {
   overview: 'Review videos, check jobs and see upcoming releases.',
   portfolio: 'Manage separate channel workspaces and automation settings.',
@@ -1111,6 +1272,7 @@ function switchView(view) {
   if (location.hash !== `#${view}` && (location.hash || view !== 'overview')) location.hash = view;
   window.scrollTo(0, 0);
   if (changed) $('#view-title').focus({ preventScroll: true });
+  if (view === 'settings') loadYouTubeStatus().catch(() => {});
   // Channel snapshots use YouTube quota. Fetch only when opening Analytics.
   if (view === 'analytics' && changed) loadChannelSnapshot();
 }
@@ -3071,6 +3233,7 @@ document.addEventListener('click', async event => {
     }
   }
 });
+initYouTubePanel();
 refreshDashboard().finally(() => {
   connectLiveEvents(ui.workspaceId || 'default');
 });

@@ -515,7 +515,7 @@ class AIVideoGenerator {
     if (this.openai) {
       providers.push({ name: 'OpenAI', model: this.openaiImageModel(), run: () => this.generateOpenAIImage(prompt, imagePath) });
     }
-    if (this.gemini) {
+    if (this.gemini && this.geminiImageEnabled()) {
       providers.push({ name: 'Gemini', model: this.geminiImageModel(), run: () => this.generateGeminiImage(prompt, imagePath) });
     }
     if (!providers.length) {
@@ -548,6 +548,13 @@ class AIVideoGenerator {
 
   geminiImageModel() {
     return process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-image';
+  }
+
+  // Gemini image models are not on the free tier; GEMINI_IMAGE_MODEL=off keeps a
+  // free-tier key from burning quota-denied requests on every scene.
+  geminiImageEnabled() {
+    const value = (process.env.GEMINI_IMAGE_MODEL || '').trim().toLowerCase();
+    return !['off', 'none', 'false', 'disabled'].includes(value);
   }
 
   async generateOpenAIImage(prompt, imagePath) {
