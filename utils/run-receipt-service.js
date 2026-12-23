@@ -204,8 +204,13 @@ class RunReceiptService {
     const sourcesCount = (bundle.provenance?.sources || []).length;
     const claimsLabel = claims.length ? `${verifiedClaims}/${claims.length} verified` : 'No external claims';
 
-    const videoStack = bundle.assets?.finalVideo?.model || bundle.assets?.finalVideo?.provider || 'local-ffmpeg';
-    const ttsStack = bundle.assets?.audio?.model || bundle.assets?.audio?.provider || scenes.find(s => s.narrationModel)?.narrationModel || 'unconfigured';
+    const stackLabel = (value, fallback) => {
+      if (!value) return fallback;
+      if (typeof value === 'string') return value;
+      return value.model || value.actualProvider || value.requestedProvider || fallback;
+    };
+    const videoStack = stackLabel(bundle.assets?.finalVideo?.model || bundle.assets?.finalVideo?.provider, 'local-ffmpeg');
+    const ttsStack = stackLabel(bundle.assets?.audio?.model || bundle.assets?.audio?.provider, scenes.find(s => s.narrationModel)?.narrationModel || 'unconfigured');
     const modelsLabel = `Video: ${videoStack} · Voice: ${ttsStack}`;
     const reviewStatus = bundle.review?.status || bundle.status || 'needs_review';
 

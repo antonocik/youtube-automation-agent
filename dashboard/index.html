@@ -417,6 +417,32 @@
           </div>
           <div class="form-actions"><button type="submit" class="button primary">Save channel setup</button><button id="api-key-button" type="button" class="button secondary">Set dashboard API key</button></div>
         </form>
+
+        <form id="youtube-form" class="panel settings-form">
+          <h2>YouTube connection</h2>
+          <p class="panel-note" id="youtube-status" role="status">Checking the YouTube connection…</p>
+          <div id="youtube-channel" class="hidden">
+            <p><strong id="youtube-channel-name"></strong></p>
+            <p class="panel-note" id="youtube-channel-meta"></p>
+          </div>
+          <div class="form-grid two">
+            <label><span>OAuth client ID</span><input name="clientId" autocomplete="off" spellcheck="false" placeholder="1234567890-abc.apps.googleusercontent.com"></label>
+            <label><span>OAuth client secret</span><input name="clientSecret" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved secret"></label>
+            <label class="full-row"><span>Authorized redirect URI</span><input name="redirectUri" spellcheck="false" placeholder="https://your-host/api/youtube/oauth/callback"><small>Register this exact value in Google Cloud Console → APIs &amp; Services → Credentials → OAuth 2.0 Client → Authorized redirect URIs.</small></label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="button secondary">Save OAuth client</button>
+            <button id="youtube-connect" type="button" class="button primary">Connect YouTube</button>
+            <button id="youtube-disconnect" type="button" class="button ghost hidden">Disconnect</button>
+          </div>
+          <details id="youtube-manual">
+            <summary>Redirect URI rejected? Finish with an authorization code</summary>
+            <div class="form-grid two">
+              <label class="full-row"><span>Authorization code</span><input id="youtube-code" autocomplete="off" spellcheck="false" placeholder="4/0AX4XfWh…"></label>
+            </div>
+            <div class="form-actions"><button id="youtube-code-submit" type="button" class="button secondary">Finish with code</button></div>
+          </details>
+        </form>
       </section>
     </main>
   </div>
